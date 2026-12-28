@@ -1320,6 +1320,7 @@ class MainWindow(tk.Tk):
             "report_product_abc": self._open_report_product_abc,
             "report_dead_stock": self._open_report_dead_stock,
             "report_cashier_audit": self._open_report_cashier_audit,
+            "report_cart_void": self._open_report_cart_void,
             "report_attendance": self._open_report_attendance,
             "report_owner_insights": self._open_report_owner_insights,
         }
@@ -2366,7 +2367,17 @@ class MainWindow(tk.Tk):
             messagebox.showwarning(
                 "Transaksi Belum Selesai",
                 "Masih ada transaksi di keranjang belanja POS [F1].\n"
-                "Selesaikan atau batalkan/parkir transaksi tersebut sebelum menutup shift kasir!",
+                "Selesaikan atau batalkan dengan otorisasi supervisor sebelum menutup shift kasir!",
+                parent=self
+            )
+            return
+        from desktop.views.pos_view import has_pending_sales_on_disk
+        has_pending = bool(pos_v and getattr(pos_v, "pending_sales", None)) or (pos_v is None and has_pending_sales_on_disk())
+        if has_pending:
+            messagebox.showwarning(
+                "Transaksi Pending Belum Selesai",
+                "Masih ada transaksi menggantung di antrean Pending [F3] POS.\n"
+                "Selesaikan (Recall & Bayar) atau hapus dengan otorisasi supervisor sebelum menutup shift kasir!",
                 parent=self
             )
             return
@@ -2981,6 +2992,25 @@ class MainWindow(tk.Tk):
             "report_cashier_audit",
             "AUDIT KINERJA KASIR & ANOMALI TRANSAKSI",
             ReportCashierAuditView
+        )
+
+    def _open_report_cart_void(self, initial_cashier=None, initial_start=None, initial_end=None):
+        """Membuka laporan read-only pembatalan item/Qty/keranjang/pending POS."""
+        if not self._guard(feature_key="report_cart_void"):
+            return
+        from desktop.views.report_cart_void_view import ReportCartVoidView
+        init_kwargs = {}
+        if initial_cashier:
+            init_kwargs["initial_cashier"] = initial_cashier
+        if initial_start:
+            init_kwargs["initial_start"] = initial_start
+        if initial_end:
+            init_kwargs["initial_end"] = initial_end
+        return self.open_standalone_report(
+            "report_cart_void",
+            "LAPORAN PEMBATALAN ITEM & KERANJANG POS",
+            ReportCartVoidView,
+            init_kwargs=init_kwargs or None,
         )
 
     def _open_report_attendance(self):

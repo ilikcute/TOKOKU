@@ -97,6 +97,17 @@ from desktop.views.button_helper import (
 
 # --- M4: Persist pending sales ke disk ---
 _PENDING_FILE = Path(os.getenv("APPDATA", Path.home() / "AppData" / "Roaming")) / "TOKOKU" / "pending_sales.json"
+
+
+def has_pending_sales_on_disk() -> bool:
+    """Periksa apakah terdapat antrean transaksi pending di file lokal (untuk penjaga tutup shift)."""
+    try:
+        if _PENDING_FILE.exists():
+            data = json.loads(_PENDING_FILE.read_text(encoding="utf-8"))
+            return isinstance(data, list) and len(data) > 0
+    except Exception:
+        return False
+    return False
 _SCAN_LAST_QTY_RE = re.compile(r"^\*\s*([^\*]+)$")
 _SCAN_MULT_RE = re.compile(r"^([0-9]+(?:[.,][0-9]+)?)\*(.+)$")
 
@@ -2284,15 +2295,63 @@ class POSView(tk.Frame):
             return False
 
         new_qty = round(float(parsed), 3)
-        if new_qty <= 0:
-            removed_item = self.cart.pop(idx)
-            self.last_removed_cart_item = (idx, removed_item)
-            self.show_undo_cart_banner(removed_item.get("name", "Barang"))
-            self._invalidate_checkout_key()
-            self._sync_bogo_rewards()
-            self._recalculate_promos()
-            self.render_cart()
+        old_qty = round(float(current_item.get("qty") or 0.0), 3)
+        if abs(old_qty - new_qty) < 1e-6:
             return True
+
+        # Penurunan Qty (termasuk ubah ke 0 / hapus item) wajib otorisasi supervisor & tercatat ke AuditLog
+        if new_qty < old_qty - 1e-6:
+            unit_price = float(current_item.get("sell_price") or current_item.get("base_price") or 0.0)
+            lost_qty = round(max(0.0, old_qty - max(0.0, new_qty)), 3)
+            action_type = "POS_ITEM_REMOVE" if new_qty <= 0 else "POS_QTY_REDUCE"
+            action_label = (
+                f"Hapus Item: {current_item.get('name', 'Barang')} ({old_qty:g} {unit_str})"
+                if new_qty <= 0
+                else f"Kurangi Qty: {current_item.get('name', 'Barang')} ({old_qty:g} → {new_qty:g} {unit_str})"
+            )
+            snapshot = [
+                {
+                    "product_id": current_item.get("product_id"),
+                    "barcode": current_item.get("barcode"),
+                    "name": current_item.get("name", "Barang"),
+                    "unit": unit_str,
+                    "old_qty": old_qty,
+                    "new_qty": max(0.0, new_qty),
+                    "unit_price": unit_price,
+                    "void_amount": round(lost_qty * unit_price, 2),
+                }
+            ]
+
+            def _apply_reduction(approver_info):
+                target_idx = idx if (0 <= idx < len(self.cart) and self.cart[idx] is current_item) else next(
+                    (i for i, it in enumerate(self.cart) if it is current_item), None
+                )
+                if target_idx is None:
+                    return
+                if new_qty <= 0:
+                    removed_item = self.cart.pop(target_idx)
+                    if not approver_info or approver_info.get("is_direct"):
+                        self.last_removed_cart_item = (target_idx, removed_item)
+                        self.show_undo_cart_banner(removed_item.get("name", "Barang"))
+                    else:
+                        self.last_removed_cart_item = None
+                        self._hide_undo_banner()
+                else:
+                    self.cart[target_idx]["qty"] = new_qty
+                    if hasattr(self, "lbl_catalog_status"):
+                        qty_disp = f"{new_qty:g}".replace(".", ",")
+                        self.lbl_catalog_status.configure(
+                            text=f"Qty diperbarui: {current_item['name'][:22]} ({qty_disp} {unit_str})"
+                        )
+                self._invalidate_checkout_key()
+                self._sync_bogo_rewards()
+                self._recalculate_promos()
+                self.render_cart()
+                self._record_cart_void_audit(action_type, snapshot, approver_info=approver_info)
+                if approver_info and not approver_info.get("is_direct"):
+                    self.focus_scanner()
+
+            return self._authorize_cart_void(action_type, action_label, _apply_reduction)
 
         avail = current_item.get("available_stock")
         if avail is not None and new_qty > float(avail):
@@ -2302,9 +2361,6 @@ class POSView(tk.Frame):
                 is_error=True,
             )
             return False
-
-        if abs(float(current_item["qty"]) - new_qty) < 1e-6:
-            return True
 
         current_item["qty"] = new_qty
         self._invalidate_checkout_key()
@@ -2444,26 +2500,144 @@ class POSView(tk.Frame):
             self.focus_scanner()
         return ok
 
+    def _snapshot_cart_items(self, items) -> list:
+        out = []
+        for it in (items or []):
+            if not isinstance(it, dict) or it.get("is_reward"):
+                continue
+            qty = round(float(it.get("qty") or 0.0), 3)
+            price = float(it.get("sell_price") or it.get("base_price") or 0.0)
+            out.append({
+                "product_id": it.get("product_id"),
+                "barcode": it.get("barcode"),
+                "name": it.get("name", "Barang"),
+                "unit": it.get("unit") or "PCS",
+                "old_qty": qty,
+                "new_qty": 0.0,
+                "unit_price": price,
+                "void_amount": round(qty * price, 2),
+            })
+        return out
+
+    def _record_cart_void_audit(self, action_type: str, items_snapshot: list, approver_info=None, reason: str = ""):
+        """Kirim log pembatalan item/keranjang ke AuditLog secara non-blocking agar kasir tidak terhenti."""
+        info = approver_info if isinstance(approver_info, dict) else {}
+        cu = getattr(self.main_app, "current_user", None)
+        cu_dict = cu if isinstance(cu, dict) else {}
+        spv_username = info.get("username") or cu_dict.get("username")
+        spv_name = info.get("full_name") or info.get("username") or cu_dict.get("full_name") or cu_dict.get("username")
+        spv_id = info.get("user_id") or cu_dict.get("id")
+        final_reason = (reason or info.get("reason") or ("Otorisasi langsung Supervisor/Admin" if info.get("is_direct") else "Otorisasi Supervisor")).strip()
+        total_amt = round(sum(float(x.get("void_amount") or 0.0) for x in (items_snapshot or [])), 2)
+        active_shift = getattr(self.main_app, "active_shift", None) or {}
+        payload = {
+            "action": action_type,
+            "store_id": client_config.get("store_id") or 1,
+            "shift_id": active_shift.get("id"),
+            "register_no": active_shift.get("register_no") or client_config.get("station_id") or client_config.get("register_no"),
+            "reason": final_reason,
+            "supervisor_id": spv_id,
+            "supervisor_username": spv_username,
+            "supervisor_name": spv_name,
+            "client_event_id": f"cv:{uuid.uuid4().hex[:24]}",
+            "total_void_amount": total_amt,
+            "items": items_snapshot or [],
+        }
+        logger.info(
+            f"[AUDIT] {action_type} nominal=Rp {total_amt:,.0f} alasan='{final_reason}' supervisor='{spv_name}'"
+        )
+        try:
+            with non_blocking_busy():
+                run_in_background(
+                    lambda: api_client.log_pos_cart_void(payload),
+                    on_error=lambda err: logger.warning(f"[AUDIT] Gagal kirim log {action_type}: {err}"),
+                    root=self,
+                )
+        except Exception as exc:
+            logger.warning(f"[AUDIT] Gagal menjadwalkan log {action_type}: {exc}")
+
+    def _authorize_cart_void(self, action_type: str, action_label: str, on_approved) -> bool:
+        """
+        Gerbang tunggal otorisasi anti-fraud:
+        - Punya izin pos_void (Supervisor/Admin): eksekusi langsung + tetap catat ke AuditLog.
+        - Tanpa izin pos_void (Kasir): wajib SupervisorOverrideDialog(require_reason=True).
+        Mengembalikan True jika langsung dieksekusi, False jika menunggu dialog otorisasi.
+        """
+        if self._check_void_permission():
+            cu = getattr(self.main_app, "current_user", None)
+            cu_dict = cu if isinstance(cu, dict) else {}
+            direct_info = {
+                "is_direct": True,
+                "user_id": cu_dict.get("id"),
+                "username": cu_dict.get("username"),
+                "full_name": cu_dict.get("full_name") or cu_dict.get("username") or "Supervisor",
+                "reason": "Otorisasi langsung Supervisor/Admin",
+            }
+            on_approved(direct_info)
+            return True
+
+        SupervisorOverrideDialog(
+            self,
+            action_name=action_label,
+            required_permission="pos_void",
+            require_reason=True,
+            on_authorized=on_approved,
+            on_cancel=self.focus_scanner,
+        )
+        return False
+
     def _remove_selected_cart(self):
         self._close_qty_editor(commit=False, refocus_scanner=False)
         selected = self.cart_tree.selection()
         if not selected:
             return
         idx = int(self.cart_tree.item(selected[0])["values"][0]) - 1
-        if 0 <= idx < len(self.cart):
+        if not (0 <= idx < len(self.cart)):
+            return
+
+        target_item = self.cart[idx]
+        if target_item.get("is_reward"):
             removed_item = self.cart.pop(idx)
-            if removed_item.get("is_reward"):
-                promo_id = removed_item.get("reward_promo_id")
-                if promo_id:
-                    self.dismissed_reward_promo_ids.add(promo_id)
-            else:
-                self.last_removed_cart_item = (idx, removed_item)
-                item_name = removed_item.get("name", "Barang")
-                self.show_undo_cart_banner(item_name)
+            promo_id = removed_item.get("reward_promo_id")
+            if promo_id:
+                self.dismissed_reward_promo_ids.add(promo_id)
             self._invalidate_checkout_key()
             self._sync_bogo_rewards()
             self._recalculate_promos()
             self.render_cart()
+            return
+
+        item_name = target_item.get("name", "Barang")
+        qty = float(target_item.get("qty") or 0.0)
+        unit = target_item.get("unit") or "PCS"
+        snapshot = self._snapshot_cart_items([target_item])
+
+        def _apply_remove(approver_info):
+            target_idx = idx if (0 <= idx < len(self.cart) and self.cart[idx] is target_item) else next(
+                (i for i, it in enumerate(self.cart) if it is target_item), None
+            )
+            if target_idx is None:
+                return
+            removed_item = self.cart.pop(target_idx)
+            if not approver_info or approver_info.get("is_direct"):
+                self.last_removed_cart_item = (target_idx, removed_item)
+                self.show_undo_cart_banner(item_name)
+            else:
+                self.last_removed_cart_item = None
+                self._hide_undo_banner()
+            self._invalidate_checkout_key()
+            self._sync_bogo_rewards()
+            self._recalculate_promos()
+            self.render_cart()
+            self._record_cart_void_audit("POS_ITEM_REMOVE", snapshot, approver_info=approver_info)
+            if approver_info and not approver_info.get("is_direct"):
+                self.focus_scanner()
+
+        self._authorize_cart_void(
+            "POS_ITEM_REMOVE",
+            f"Hapus Item: {item_name} ({qty:g} {unit})",
+            _apply_remove,
+        )
 
     def _check_void_permission(self):
         """Memeriksa apakah kasir aktif berhak melakukan void transaksi langsung via RBAC."""
@@ -2478,24 +2652,32 @@ class POSView(tk.Frame):
         if hasattr(self, "dismissed_reward_promo_ids"):
             self.dismissed_reward_promo_ids.clear()
         if self.cart:
-            # Otorisasi Supervisor untuk Void Transaksi Keranjang Kasir (Terinspirasi FrmLoginAS POSMain)
+            snapshot = self._snapshot_cart_items(self.cart)
             if not self._check_void_permission():
                 SupervisorOverrideDialog(
                     self,
                     action_name="Void / Batal Transaksi Seluruh Keranjang",
                     required_permission="pos_void",
-                    on_authorized=self._on_clear_cart_supervisor_approved
+                    require_reason=True,
+                    on_authorized=lambda info: self._on_clear_cart_supervisor_approved(info, snapshot=snapshot),
+                    on_cancel=self.focus_scanner,
                 )
                 return
 
             if messagebox.askyesno("Kosongkan Keranjang", "Hapus seluruh barang dari keranjang belanja?", parent=self):
+                self._record_cart_void_audit(
+                    "POS_CART_CLEAR", snapshot, reason="Dibatalkan oleh Supervisor/Admin"
+                )
                 self._do_clear_cart_confirmed()
         else:
             self._do_clear_cart_confirmed()
 
-    def _on_clear_cart_supervisor_approved(self, supervisor_info):
+    def _on_clear_cart_supervisor_approved(self, supervisor_info, snapshot=None):
         spv_name = supervisor_info.get("full_name") or supervisor_info.get("username") or "Supervisor"
-        logger.info(f"[AUDIT] Void transaksi kasir disetujui oleh Supervisor: {spv_name}")
+        self._record_cart_void_audit(
+            "POS_CART_CLEAR", snapshot if snapshot is not None else self._snapshot_cart_items(self.cart),
+            approver_info=supervisor_info,
+        )
         self._do_clear_cart_confirmed(supervisor_name=spv_name)
 
     def _do_clear_cart_confirmed(self, supervisor_name=None):
@@ -2723,6 +2905,46 @@ class POSView(tk.Frame):
                 return
             dlg.destroy()
             self._recall_pending(int(sel[0]))
+
+        def _do_discard():
+            sel = tree.selection()
+            if not sel:
+                messagebox.showwarning("Pilih Transaksi", "Silakan pilih transaksi pending yang akan dihapus.", parent=dlg)
+                return
+            p_idx = int(sel[0])
+            if not (0 <= p_idx < len(self.pending_sales)):
+                return
+            entry = self.pending_sales[p_idx]
+            snapshot = self._snapshot_cart_items(entry.get("cart", []))
+            cust = entry.get("customer", "Umum")
+
+            def _apply_discard(approver_info):
+                pos_idx = next((i for i, x in enumerate(self.pending_sales) if x is entry), None)
+                if pos_idx is None:
+                    return
+                self.pending_sales.pop(pos_idx)
+                self._persist_pending()
+                count = len(self.pending_sales)
+                if hasattr(self, "btn_pending"):
+                    self.btn_pending.configure(text=f"[F3] Recall ({count})" if count else "[F3] Pending")
+                self._record_cart_void_audit("POS_PENDING_DISCARD", snapshot, approver_info=approver_info)
+                if is_widget_alive(dlg):
+                    dlg.destroy()
+                self.focus_scanner()
+
+            if is_widget_alive(dlg):
+                dlg.destroy()
+            self._authorize_cart_void(
+                "POS_PENDING_DISCARD",
+                f"Hapus Transaksi Pending: {cust} ({len(snapshot)} item)",
+                _apply_discard,
+            )
+
+        from desktop.views.button_helper import create_bordered_button
+        del_wrap, _ = create_bordered_button(
+            btn_bar, text="Hapus Pending", variant="outline_danger", size="sm", command=_do_discard
+        )
+        del_wrap.pack(side="left")
 
         create_btn_primary(btn_bar, text="Recall Transaksi Terpilih", command=_do_recall).pack(side="right", padx=(4, 0))
         create_btn_cancel(btn_bar, text="Batal", command=dlg.destroy).pack(side="right", padx=(0, 4))

@@ -142,48 +142,44 @@ def test_lazy_view_registry_get_does_not_instantiate():
 
 def test_dashboard_summary_backend_cashier_redaction():
     """Memastikan backend /api/dashboard/summary menyembunyikan metrik sensitif laba/HPP untuk role Kasir."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+    from app.database import Base
     from app.routers.dashboard_router import get_dashboard_summary
-    from app.models import User, Role, ShiftLog, ShiftStatusEnum, Transaction, PaymentMethodEnum
-    import app.database as database
-    from datetime import datetime
+    from app.models import User, Role, ShiftLog, ShiftStatusEnum, WarehouseStore, StoreTypeEnum
 
-    with database.SessionLocal() as db:
-        # Cari atau buat role Cashier
-        cashier_role = db.query(Role).filter(Role.name == "Cashier").first()
-        if not cashier_role:
-            cashier_role = Role(id=999, name="Cashier", description="Kasir Toko")
-            db.add(cashier_role)
-            db.commit()
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
-        # Buat user kasir test
-        cashier_user = db.query(User).filter(User.username == "test_cashier_dash").first()
-        if not cashier_user:
-            cashier_user = User(
-                username="test_cashier_dash",
-                password_hash="fake",
-                full_name="Kasir Testing",
-                role_id=cashier_role.id,
-                is_active=True
-            )
-            db.add(cashier_user)
-            db.commit()
+    with SessionLocal() as db:
+        store = WarehouseStore(id=1, code="ST01", name="Toko Utama", type=StoreTypeEnum.STORE, is_active=True)
+        cashier_role = Role(id=1, name="Cashier", description="Kasir Toko", is_manager=False)
+        db.add_all([store, cashier_role])
+        db.commit()
 
-        # Buat shift aktif kasir
-        active_shift = db.query(ShiftLog).filter(
-            ShiftLog.user_id == cashier_user.id,
-            ShiftLog.status == ShiftStatusEnum.OPEN
-        ).first()
-        if not active_shift:
-            active_shift = ShiftLog(
-                shift_number="SH-KASIR-01",
-                user_id=cashier_user.id,
-                store_id=1,
-                register_no="POS-01",
-                initial_cash_float=150000.0,
-                status=ShiftStatusEnum.OPEN
-            )
-            db.add(active_shift)
-            db.commit()
+        cashier_user = User(
+            username="test_cashier_dash",
+            password_hash="fake",
+            full_name="Kasir Testing",
+            role_id=cashier_role.id,
+            warehouse_store_id=1,
+            is_active=True
+        )
+        db.add(cashier_user)
+        db.commit()
+
+        active_shift = ShiftLog(
+            shift_number="SH-KASIR-01",
+            user_id=cashier_user.id,
+            store_id=1,
+            register_no="POS-01",
+            initial_cash_float=150000.0,
+            status=ShiftStatusEnum.OPEN
+        )
+        db.add(active_shift)
+        db.commit()
 
         res = get_dashboard_summary(store_id=1, period="today", current_user=cashier_user, db=db)
 

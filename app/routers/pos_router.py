@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, func, desc, case, and_
 from sqlalchemy.exc import IntegrityError, OperationalError
 from typing import List, Optional, Any, Dict
 from datetime import datetime, timedelta
+import json
 import logging
 import threading
 import time
@@ -14,11 +16,11 @@ from app.models import (
     Product, ProductStock, ShiftLog, Transaction, TransactionDetail, TransactionPayment,
     StockMovement, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, User,
     Customer, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail,
-    Category, DailyStockBalance, WarehouseStore
+    Category, DailyStockBalance, WarehouseStore, AuditLog
 )
 
 from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, POSQRISGenerateSchema
-from app.auth import require_permission, enforce_store_access, resolve_scoped_store_id, has_permission
+from app.auth import get_current_user, require_permission, enforce_store_access, resolve_scoped_store_id, has_permission
 from app.services.journal_service import ex_tax_line_revenue_expr
 from decimal import Decimal, ROUND_DOWN
 from app.config import settings, CUSTOMER_TIER_DISCOUNTS
@@ -2540,6 +2542,293 @@ def get_promo_usage_report(
         "total_count": total_rows,
         "summary": summary,
         "items": items,
+    }
+
+
+# --- 3C-BIS. AUDIT LOG & LAPORAN PEMBATALAN ITEM / KERANJANG POS (ANTI-FRAUD) ---
+POS_CART_VOID_ACTIONS = (
+    "POS_ITEM_REMOVE",
+    "POS_QTY_REDUCE",
+    "POS_CART_CLEAR",
+    "POS_PENDING_DISCARD",
+)
+POS_CART_VOID_ACTION_LABELS = {
+    "POS_ITEM_REMOVE": "Hapus Item",
+    "POS_QTY_REDUCE": "Kurangi Qty",
+    "POS_CART_CLEAR": "Batal Keranjang",
+    "POS_PENDING_DISCARD": "Hapus Pending",
+}
+POS_CART_VOID_REASON_PRESETS = (
+    "Salah scan",
+    "Konsumen batal beli",
+    "Uang tidak cukup",
+    "Barang rusak / harga tidak cocok",
+    "Lainnya",
+)
+
+
+class CartVoidItemSchema(BaseModel):
+    product_id: Optional[int] = None
+    barcode: Optional[str] = None
+    name: str = "Barang"
+    unit: str = "PCS"
+    old_qty: float = 0.0
+    new_qty: float = 0.0
+    unit_price: float = 0.0
+    void_amount: float = 0.0
+
+
+class CartVoidLogCreateSchema(BaseModel):
+    action: str
+    store_id: Optional[int] = None
+    shift_id: Optional[int] = None
+    register_no: Optional[str] = None
+    reason: str = "Otorisasi Supervisor"
+    supervisor_id: Optional[int] = None
+    supervisor_username: Optional[str] = None
+    supervisor_name: Optional[str] = None
+    client_event_id: Optional[str] = None
+    total_void_amount: float = 0.0
+    items: List[CartVoidItemSchema] = []
+
+
+def parse_cart_void_audit_row(row: AuditLog) -> dict:
+    """Parser tunggal baris AuditLog POS_CART untuk laporan & dashboard audit kasir."""
+    raw = {}
+    if row.detail:
+        try:
+            parsed = json.loads(row.detail)
+            if isinstance(parsed, dict):
+                raw = parsed
+        except Exception:
+            raw = {"reason": str(row.detail)[:200]}
+
+    items = raw.get("items") if isinstance(raw.get("items"), list) else []
+    void_qty = sum(max(0.0, float(it.get("old_qty") or 0.0) - float(it.get("new_qty") or 0.0)) for it in items if isinstance(it, dict))
+    if void_qty <= 0 and raw.get("void_qty"):
+        void_qty = float(raw.get("void_qty") or 0.0)
+    void_amount = float(raw.get("total_void_amount") or 0.0)
+    if void_amount <= 0 and items:
+        void_amount = sum(float(it.get("void_amount") or 0.0) for it in items if isinstance(it, dict))
+
+    summary_parts = []
+    for it in items[:4]:
+        if not isinstance(it, dict):
+            continue
+        nm = str(it.get("name") or "Barang")
+        oq = float(it.get("old_qty") or 0.0)
+        nq = float(it.get("new_qty") or 0.0)
+        oq_s = f"{oq:g}".replace(".", ",")
+        nq_s = f"{nq:g}".replace(".", ",")
+        summary_parts.append(f"{nm} ({oq_s}→{nq_s})")
+    if len(items) > 4:
+        summary_parts.append(f"+{len(items) - 4} item lainnya")
+
+    act = str(row.action or "")
+    return {
+        "id": row.id,
+        "event_id": row.entity_id or "",
+        "created_at": row.created_at.strftime("%Y-%m-%d %H:%M:%S") if row.created_at else "-",
+        "action": act,
+        "action_label": POS_CART_VOID_ACTION_LABELS.get(act, act),
+        "cashier_id": row.user_id,
+        "cashier_username": row.username or "-",
+        "cashier_name": str(raw.get("cashier_name") or row.username or "-"),
+        "supervisor_id": raw.get("supervisor_id"),
+        "supervisor_username": str(raw.get("supervisor_username") or "-"),
+        "supervisor_name": str(raw.get("supervisor_name") or raw.get("supervisor_username") or "-"),
+        "register_no": str(raw.get("register_no") or "-"),
+        "shift_id": raw.get("shift_id"),
+        "reason": str(raw.get("reason") or "-").strip() or "-",
+        "items": items,
+        "items_summary": "; ".join(summary_parts) if summary_parts else "-",
+        "void_qty": round(void_qty, 3),
+        "void_amount": round(void_amount, 2),
+    }
+
+
+@router.post("/cart-void-log")
+def create_pos_cart_void_log(
+    payload: CartVoidLogCreateSchema,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Mencatat kejadian hapus item, pengurangan Qty, batal keranjang, atau hapus pending ke AuditLog."""
+    action = (payload.action or "").strip().upper()
+    if action not in POS_CART_VOID_ACTIONS:
+        raise HTTPException(status_code=400, detail=f"Jenis aksi cancel tidak valid: '{action}'.")
+
+    store_id = resolve_scoped_store_id(current_user, payload.store_id)
+    reason = (payload.reason or "").strip()[:255] or "Otorisasi Supervisor"
+    event_id = (payload.client_event_id or f"cv:{uuid.uuid4().hex[:24]}").strip()[:64]
+
+    existing = (
+        db.query(AuditLog)
+        .filter(AuditLog.entity_type == "POS_CART", AuditLog.entity_id == event_id)
+        .first()
+    )
+    if existing:
+        return {"ok": True, "id": existing.id, "event_id": event_id, "duplicate": True}
+
+    item_dicts = [it.model_dump() for it in (payload.items or [])]
+    computed_total = round(sum(float(it.get("void_amount") or 0.0) for it in item_dicts), 2)
+    if computed_total <= 0 and payload.total_void_amount:
+        computed_total = round(max(0.0, float(payload.total_void_amount)), 2)
+    computed_qty = round(
+        sum(max(0.0, float(it.get("old_qty") or 0.0) - float(it.get("new_qty") or 0.0)) for it in item_dicts),
+        3,
+    )
+
+    detail_obj = {
+        "cashier_name": getattr(current_user, "full_name", None) or current_user.username,
+        "supervisor_id": payload.supervisor_id,
+        "supervisor_username": (payload.supervisor_username or "").strip() or None,
+        "supervisor_name": (payload.supervisor_name or "").strip() or None,
+        "shift_id": payload.shift_id,
+        "register_no": (payload.register_no or "").strip() or None,
+        "reason": reason,
+        "void_qty": computed_qty,
+        "total_void_amount": computed_total,
+        "items": item_dicts,
+    }
+    log_row = AuditLog(
+        user_id=current_user.id,
+        username=current_user.username,
+        store_id=store_id,
+        action=action,
+        entity_type="POS_CART",
+        entity_id=event_id,
+        detail=json.dumps(detail_obj, ensure_ascii=False),
+        created_at=get_now_wib_naive(),
+    )
+    db.add(log_row)
+    db.commit()
+    db.refresh(log_row)
+    return {"ok": True, "id": log_row.id, "event_id": event_id}
+
+
+@router.get("/reports/cart-voids")
+def get_pos_cart_void_report(
+    store_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    reason: Optional[str] = None,
+    cashier_id: Optional[int] = None,
+    cashier_username: Optional[str] = None,
+    action: Optional[str] = None,
+    q: Optional[str] = None,
+    page: int = Query(1, ge=1),
+    limit: Optional[int] = Query(25, ge=1, le=5000),
+    current_user: User = Depends(require_permission(["eod_z_report", "report_sales", "report_financial", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    """Laporan read-only transaksi cancel/hapus item & keranjang POS (filter tanggal, alasan, kasir)."""
+    store_id = resolve_scoped_store_id(current_user, store_id)
+    query = db.query(AuditLog).filter(
+        AuditLog.entity_type == "POS_CART",
+        AuditLog.action.in_(POS_CART_VOID_ACTIONS),
+    )
+    if store_id is not None:
+        query = query.filter(AuditLog.store_id == store_id)
+    if start_date:
+        try:
+            s_dt = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD.") from exc
+        query = query.filter(AuditLog.created_at >= s_dt)
+    if end_date:
+        try:
+            e_dt = datetime.strptime(end_date.strip(), "%Y-%m-%d") + timedelta(days=1)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD.") from exc
+        query = query.filter(AuditLog.created_at < e_dt)
+
+    rows = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).all()
+    parsed_all = [parse_cart_void_audit_row(r) for r in rows]
+
+    # Perkaya nama lengkap kasir dari tabel users jika ada
+    uids = {p["cashier_id"] for p in parsed_all if p.get("cashier_id") is not None}
+    user_map = {}
+    if uids:
+        for u in db.query(User).filter(User.id.in_(uids)).all():
+            user_map[u.id] = u
+    cashiers_seen = {}
+    reasons_seen = set(POS_CART_VOID_REASON_PRESETS)
+    for p in parsed_all:
+        u = user_map.get(p.get("cashier_id"))
+        if u and (not p["cashier_name"] or p["cashier_name"] == p["cashier_username"]):
+            p["cashier_name"] = u.full_name or u.username
+        ckey = p.get("cashier_username") or ""
+        if ckey and ckey != "-":
+            cashiers_seen[ckey] = {
+                "id": p.get("cashier_id"),
+                "username": ckey,
+                "full_name": p.get("cashier_name") or ckey,
+            }
+        if p.get("reason") and p["reason"] != "-":
+            reasons_seen.add(p["reason"])
+
+    filtered = parsed_all
+    if action and action.strip():
+        act_u = action.strip().upper()
+        filtered = [p for p in filtered if p["action"] == act_u]
+    if cashier_id is not None:
+        filtered = [p for p in filtered if p.get("cashier_id") == cashier_id]
+    if cashier_username and cashier_username.strip():
+        cu_l = cashier_username.strip().lower()
+        filtered = [p for p in filtered if (p.get("cashier_username") or "").lower() == cu_l]
+    if reason and reason.strip():
+        r_clean = reason.strip().lower()
+        std_presets = {x.lower() for x in POS_CART_VOID_REASON_PRESETS[:-1]}
+        if r_clean == "lainnya":
+            filtered = [
+                p for p in filtered
+                if (p.get("reason") or "").strip().lower() not in std_presets
+                or "lainnya" in (p.get("reason") or "").lower()
+            ]
+        else:
+            filtered = [p for p in filtered if r_clean in (p.get("reason") or "").lower()]
+    if q and q.strip():
+        ql = q.strip().lower()
+        filtered = [
+            p for p in filtered
+            if ql in (p.get("items_summary") or "").lower()
+            or ql in (p.get("reason") or "").lower()
+            or ql in (p.get("supervisor_name") or "").lower()
+            or ql in (p.get("supervisor_username") or "").lower()
+            or ql in (p.get("cashier_name") or "").lower()
+            or ql in (p.get("cashier_username") or "").lower()
+            or ql in (p.get("register_no") or "").lower()
+            or any(ql in str(it.get("barcode") or "").lower() or ql in str(it.get("name") or "").lower() for it in p.get("items") or [])
+        ]
+
+    total_count = len(filtered)
+    summary = {
+        "total_events": total_count,
+        "total_void_qty": round(sum(float(p.get("void_qty") or 0.0) for p in filtered), 3),
+        "total_void_amount": round(sum(float(p.get("void_amount") or 0.0) for p in filtered), 2),
+        "unique_cashiers": len({p.get("cashier_username") for p in filtered if p.get("cashier_username") and p["cashier_username"] != "-"}),
+    }
+
+    eff_limit = int(limit or 25)
+    offset = (int(page) - 1) * eff_limit
+    page_items = filtered[offset:offset + eff_limit]
+
+    # Urutkan opsi alasan: 5 preset dulu lalu alasan kustom lain
+    custom_reasons = sorted(r for r in reasons_seen if r not in POS_CART_VOID_REASON_PRESETS)
+    ordered_reasons = list(POS_CART_VOID_REASON_PRESETS) + custom_reasons
+
+    return {
+        "items": page_items,
+        "total": total_count,
+        "total_count": total_count,
+        "page": int(page),
+        "limit": eff_limit,
+        "summary": summary,
+        "filter_options": {
+            "cashiers": sorted(cashiers_seen.values(), key=lambda x: x["full_name"].lower()),
+            "reasons": ordered_reasons,
+        },
     }
 
 

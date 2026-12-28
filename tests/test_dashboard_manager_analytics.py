@@ -1,7 +1,10 @@
 import pytest
 from datetime import datetime, date, timedelta
 from unittest.mock import MagicMock
-from app.database import SessionLocal, get_db
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+from app.database import Base
 from app.models import (
     User, Role, WarehouseStore, StoreTypeEnum, ShiftLog, ShiftStatusEnum,
     CashMovement, CashMovementEnum, Transaction, TransactionDetail,
@@ -12,11 +15,15 @@ from app.routers.dashboard_router import get_dashboard_summary
 
 @pytest.fixture
 def db_session():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
     db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
+        engine.dispose()
 
 
 def test_manager_analytics_all_seven_metrics_returned(db_session):

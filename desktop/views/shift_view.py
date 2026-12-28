@@ -1299,7 +1299,17 @@ class ShiftView(tk.Frame):
                 messagebox.showwarning(
                     "Transaksi Belum Selesai",
                     "Masih ada item transaksi belanjaan di keranjang POS [F1].\n\n"
-                    "Selesaikan transaksi (Bayar) atau batalkan/parkir keranjang terlebih dahulu sebelum menutup shift kasir!",
+                    "Selesaikan transaksi (Bayar) atau batalkan dengan otorisasi supervisor sebelum menutup shift kasir!",
+                    parent=self
+                )
+                return
+            from desktop.views.pos_view import has_pending_sales_on_disk
+            has_pending = bool(pos_v and getattr(pos_v, "pending_sales", None)) or (pos_v is None and has_pending_sales_on_disk())
+            if has_pending:
+                messagebox.showwarning(
+                    "Transaksi Pending Belum Selesai",
+                    "Masih ada transaksi menggantung di antrean Pending [F3] POS.\n\n"
+                    "Selesaikan (Recall & Bayar) atau hapus dengan otorisasi supervisor sebelum menutup shift kasir!",
                     parent=self
                 )
                 return

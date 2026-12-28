@@ -17,7 +17,7 @@ from app.models import (
     Promotion, PromotionTypeEnum, PriceTagQueue,
     DailyStockBalance, ShiftLog, CashMovement, Transaction, TransactionDetail,
     TransactionPayment, PaymentMethodEnum, DailyClosing, StockMovement, MovementTypeEnum, ShiftStatusEnum,
-    CashMovementEnum, AccountsReceivable, DebtStatusEnum
+    CashMovementEnum, AccountsReceivable, DebtStatusEnum, AuditLog
 )
 
 import sys
@@ -1348,6 +1348,7 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
     synced_shift_ids = []
     synced_customer_codes = []
     synced_cash_mov_vouchers = []
+    synced_audit_log_ids = []
 
     try:
         # 1. Sync Customers offline
@@ -1880,6 +1881,35 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
 
         _finalize_synced_shifts_and_eod(mysql_db, affected_shifts, affected_days, post_eod_batch)
 
+        # 4. Sync Audit Logs pembatalan item/keranjang POS (idempoten via entity_type + entity_id)
+        allowed_cv_actions = {"POS_ITEM_REMOVE", "POS_QTY_REDUCE", "POS_CART_CLEAR", "POS_PENDING_DISCARD"}
+        for al in payload.get("audit_logs", []) or []:
+            act = str(al.get("action") or "").strip().upper()
+            ent_type = str(al.get("entity_type") or "").strip().upper()
+            if act not in allowed_cv_actions or ent_type != "POS_CART":
+                continue
+            eid = str(al.get("entity_id") or "").strip()[:64]
+            if not eid:
+                eid = f"sync:{al.get('id')}:{al.get('created_at') or ''}"[:64]
+            exists_al = (
+                mysql_db.query(AuditLog.id)
+                .filter(AuditLog.entity_type == "POS_CART", AuditLog.entity_id == eid)
+                .first()
+            )
+            if not exists_al:
+                mysql_db.add(AuditLog(
+                    user_id=forced_user_id or al.get("user_id"),
+                    username=getattr(current_user, "username", None) or al.get("username"),
+                    store_id=forced_store_id or al.get("store_id"),
+                    action=act,
+                    entity_type="POS_CART",
+                    entity_id=eid,
+                    detail=al.get("detail"),
+                    created_at=_parse_sync_dt(al.get("created_at")) or get_now_wib_naive(),
+                ))
+            if al.get("id") is not None:
+                synced_audit_log_ids.append(al.get("id"))
+
         mysql_db.commit()
         return {
             "success": True,
@@ -1887,7 +1917,8 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
             "synced_trx_nos": synced_trx_nos,
             "synced_shift_ids": synced_shift_ids,
             "synced_customer_codes": synced_customer_codes,
-            "synced_cash_mov_vouchers": synced_cash_mov_vouchers
+            "synced_cash_mov_vouchers": synced_cash_mov_vouchers,
+            "synced_audit_log_ids": synced_audit_log_ids,
         }
     except ValueError as ve:
         mysql_db.rollback()

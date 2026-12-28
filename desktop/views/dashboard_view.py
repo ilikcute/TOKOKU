@@ -1091,8 +1091,10 @@ class DashboardView(tk.Frame):
                     fg=COLOR_DANGER if exp_cash < 0 else TEXT_PRIMARY
                 )
                 if "cash_in_drawer_sub" in self.cards:
+                    n_open = int(cid.get("active_shifts_count") or 0)
+                    prefix = f"{n_open} shift • " if n_open > 1 else ""
                     self.cards["cash_in_drawer_sub"].configure(
-                        text=f"Modal: {format_rupiah(init_cash)} + Masuk: {format_rupiah(cash_in)} - Keluar: {format_rupiah(cash_out)}"
+                        text=f"{prefix}Modal: {format_rupiah(init_cash)} + Masuk: {format_rupiah(cash_in)} - Keluar: {format_rupiah(cash_out)}"
                     )
 
             # 5. Kartu 5: Pembayaran Non-Tunai (Manager) / Kas Laci (Kasir)

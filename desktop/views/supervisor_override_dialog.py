@@ -1,8 +1,8 @@
 import tkinter as tk
 from tkinter import ttk
 
-from desktop.api_client import api_client, run_in_background
-from desktop.design_system import auto_wrap_label, create_text_input
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
+from desktop.design_system import auto_wrap_label, create_combobox_input, create_text_input
 from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16, SP_24
 from desktop.styles import (
     BG_INPUT_FIELD,
@@ -41,6 +41,15 @@ def _set_input_disabled(ent, disabled=True):
             wrap.configure(bg=BG_INPUT_FIELD, highlightbackground=BORDER_CONTROL, highlightthickness=1)
 
 
+VOID_REASON_PRESETS = (
+    "Salah scan",
+    "Konsumen batal beli",
+    "Uang tidak cukup",
+    "Barang rusak / harga tidak cocok",
+    "Lainnya",
+)
+
+
 class SupervisorOverrideDialog(StandardModal):
     """
     Dialog Otorisasi Cepat Supervisor / Asisten Toko.
@@ -54,18 +63,23 @@ class SupervisorOverrideDialog(StandardModal):
         required_permission="pos_void",
         on_authorized=None,
         include_credentials=False,
+        require_reason=False,
+        on_cancel=None,
     ):
         self.action_name = action_name
         self.required_permission = required_permission
         self.on_authorized = on_authorized
         self.include_credentials = include_credentials
+        self.require_reason = bool(require_reason)
+        self.on_cancel = on_cancel
+        self._approved = False
         self.is_verifying = False
 
         super().__init__(
             parent,
             title="Otorisasi Supervisor",
             width=460,
-            height=360,
+            height=420 if self.require_reason else 360,
             resizable=False,
             scrollable=False,
         )
@@ -93,7 +107,13 @@ class SupervisorOverrideDialog(StandardModal):
 
     def close_modal(self):
         if not self.is_verifying:
+            cb_cancel = self.on_cancel if not self._approved else None
             super().close_modal()
+            if callable(cb_cancel):
+                try:
+                    cb_cancel()
+                except Exception:
+                    pass
 
     def _build_ui(self):
         body_font = font_px(FONT_SIZE_BODY)
@@ -144,7 +164,42 @@ class SupervisorOverrideDialog(StandardModal):
             body, font=body_font, height=INPUT_HEIGHT_MD, pad_x=SP_12
         )
         self.ent_password.configure(show="*")
-        w_pwd.pack(fill="x", pady=(SP_0, SP_8))
+        w_pwd.pack(fill="x", pady=(SP_0, SP_12 if self.require_reason else SP_8))
+
+        self.cb_reason = None
+        self.ent_reason_note = None
+        self._note_container = None
+        if self.require_reason:
+            tk.Label(
+                body, text="Alasan Pembatalan", font=bold_font,
+                fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w"
+            ).pack(fill="x", pady=(SP_0, SP_4))
+            w_reason, self.cb_reason = create_combobox_input(
+                body, values=list(VOID_REASON_PRESETS), height=INPUT_HEIGHT_MD, bg=BG_MODAL_CANVAS
+            )
+            self.cb_reason.current(0)
+            w_reason.pack(fill="x", pady=(SP_0, SP_8))
+
+            self._note_container = tk.Frame(body, bg=BG_MODAL_CANVAS)
+            tk.Label(
+                self._note_container, text="Catatan Alasan", font=bold_font,
+                fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w"
+            ).pack(fill="x", pady=(SP_0, SP_4))
+            w_note, self.ent_reason_note = create_text_input(
+                self._note_container, font=body_font, height=INPUT_HEIGHT_MD, pad_x=SP_12
+            )
+            w_note.pack(fill="x", pady=(SP_0, SP_8))
+            self.ent_reason_note.bind("<Return>", lambda e: self._do_verify())
+
+            def _on_reason_changed(_e=None):
+                if self.cb_reason.get().strip() == "Lainnya":
+                    self._note_container.pack(fill="x", before=self.lbl_status)
+                    self.after_idle(lambda: self.ent_reason_note.focus_set() if self.winfo_exists() else None)
+                else:
+                    self._note_container.pack_forget()
+                self._fit_dialog_geometry()
+
+            self.cb_reason.bind("<<ComboboxSelected>>", _on_reason_changed)
 
         self.lbl_status = tk.Label(
             body, text="", font=caption_font, fg=COLOR_RED,
@@ -185,12 +240,33 @@ class SupervisorOverrideDialog(StandardModal):
             self.lbl_status.configure(text="Username dan kata sandi supervisor wajib diisi!", fg=COLOR_RED)
             return
 
+        selected_reason = ""
+        if self.require_reason and self.cb_reason is not None:
+            r_choice = self.cb_reason.get().strip()
+            if r_choice == "Lainnya":
+                note = self.ent_reason_note.get().strip() if self.ent_reason_note is not None else ""
+                if not note:
+                    self.lbl_status.configure(text="Catatan alasan wajib diisi jika memilih 'Lainnya'!", fg=COLOR_RED)
+                    if self.ent_reason_note is not None:
+                        self.ent_reason_note.focus_set()
+                    return
+                selected_reason = f"Lainnya: {note}"
+            else:
+                selected_reason = r_choice or VOID_REASON_PRESETS[0]
+
         self.is_verifying = True
         self.lbl_status.configure(text="Memverifikasi hak akses supervisor...", fg=COLOR_PRIMARY)
         self.btn_submit.configure(state="disabled", text="Memverifikasi...")
         self.btn_cancel.configure(state="disabled")
         _set_input_disabled(self.ent_username, True)
         _set_input_disabled(self.ent_password, True)
+        if self.cb_reason is not None:
+            try:
+                self.cb_reason.configure(state="disabled")
+            except Exception:
+                pass
+        if self.ent_reason_note is not None:
+            _set_input_disabled(self.ent_reason_note, True)
         self.prog_bar.pack(fill="x", pady=(SP_0, SP_4))
         self.prog_bar.start(10)
 
@@ -206,11 +282,16 @@ class SupervisorOverrideDialog(StandardModal):
                 return
             self.prog_bar.stop()
             self.is_verifying = False
+            self._approved = True
             self.close_modal()
             if callable(self.on_authorized):
-                if self.include_credentials and isinstance(res, dict):
-                    res = {**res, "_supervisor_username": username, "_supervisor_password": password}
-                self.on_authorized(res)
+                payload = dict(res) if isinstance(res, dict) else {"ok": True}
+                if self.include_credentials:
+                    payload["_supervisor_username"] = username
+                    payload["_supervisor_password"] = password
+                if self.require_reason:
+                    payload["reason"] = selected_reason
+                self.on_authorized(payload)
 
         def _on_err(err):
             if not self.winfo_exists():
@@ -222,8 +303,16 @@ class SupervisorOverrideDialog(StandardModal):
             self.btn_cancel.configure(state="normal")
             _set_input_disabled(self.ent_username, False)
             _set_input_disabled(self.ent_password, False)
+            if self.cb_reason is not None:
+                try:
+                    self.cb_reason.configure(state="readonly")
+                except Exception:
+                    pass
+            if self.ent_reason_note is not None:
+                _set_input_disabled(self.ent_reason_note, False)
             self.lbl_status.configure(text=f"Gagal: {err}", fg=COLOR_RED)
             self.ent_password.delete(0, "end")
             self.ent_password.focus_set()
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

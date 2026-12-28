@@ -127,7 +127,19 @@ def collect_unsynced_offline_data():
                 cur.execute("SELECT * FROM customers WHERE is_synced = 0;")
                 customers = [dict(r) for r in cur.fetchall()]
 
-            total = len(trxs) + len(shifts) + len(cash_movements) + len(customers)
+            # 5. Audit Logs pembatalan item/keranjang POS (offline -> MySQL)
+            audit_logs = []
+            cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='audit_logs';")
+            if cur.fetchone():
+                cur.execute("""
+                    SELECT * FROM audit_logs
+                    WHERE entity_type = 'POS_CART'
+                      AND ('audit_' || CAST(id AS TEXT)) NOT IN (SELECT sync_key FROM _synced_ledger)
+                    LIMIT 200;
+                """)
+                audit_logs = [dict(r) for r in cur.fetchall()]
+
+            total = len(trxs) + len(shifts) + len(cash_movements) + len(customers) + len(audit_logs)
             if total == 0:
                 return None
 
@@ -135,7 +147,8 @@ def collect_unsynced_offline_data():
                 "transactions": trxs,
                 "shifts": shifts,
                 "cash_movements": cash_movements,
-                "customers": customers
+                "customers": customers,
+                "audit_logs": audit_logs,
             }
         finally:
             conn.close()
@@ -153,6 +166,7 @@ def mark_offline_data_as_synced(sync_result):
     shift_ids = sync_result.get("synced_shift_ids", [])
     cust_codes = sync_result.get("synced_customer_codes", [])
     mov_vouchers = sync_result.get("synced_cash_mov_vouchers", [])
+    audit_ids = sync_result.get("synced_audit_log_ids", [])
 
     with _SQLITE_SYNC_LOCK:
         conn = _connect_sqlite()
@@ -179,6 +193,13 @@ def mark_offline_data_as_synced(sync_result):
                 _mark_table_chunked("customers", "code", "cust_", cust_codes)
             if mov_vouchers:
                 _mark_table_chunked("cash_movements", "voucher_no", "mov_", mov_vouchers)
+            if audit_ids:
+                for i in range(0, len(audit_ids), 500):
+                    chunk = audit_ids[i:i + 500]
+                    cur.executemany(
+                        "INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);",
+                        [(f"audit_{aid}",) for aid in chunk],
+                    )
 
             conn.commit()
         finally:

@@ -30,6 +30,7 @@ from app.models import (
     AccountsPayable,
     AccountsReceivable,
     DebtStatusEnum,
+    AuditLog,
 )
 from app.auth import require_permission, resolve_scoped_store_id, can_view_cost, has_permission
 from app.schemas import SalesTargetUpsertSchema
@@ -1325,7 +1326,26 @@ def get_cashier_audit_analysis(
         trx_q = trx_q.filter(Transaction.store_id == store_id)
     trx_results = {r.cashier_id: r for r in trx_q.group_by(Transaction.user_id).all()}
 
-    all_user_ids = set(shift_results.keys()) | set(trx_results.keys())
+    from app.routers.pos_router import POS_CART_VOID_ACTIONS, parse_cart_void_audit_row
+
+    cv_q = db.query(AuditLog).filter(
+        AuditLog.entity_type == "POS_CART",
+        AuditLog.action.in_(POS_CART_VOID_ACTIONS),
+        AuditLog.created_at >= start_dt,
+        AuditLog.created_at < end_dt,
+    )
+    if store_id:
+        cv_q = cv_q.filter(AuditLog.store_id == store_id)
+    cart_void_by_user = {}
+    for al_row in cv_q.all():
+        if al_row.user_id is None:
+            continue
+        parsed_cv = parse_cart_void_audit_row(al_row)
+        bucket = cart_void_by_user.setdefault(al_row.user_id, {"count": 0, "amount": 0.0})
+        bucket["count"] += 1
+        bucket["amount"] += float(parsed_cv.get("void_amount") or 0.0)
+
+    all_user_ids = set(shift_results.keys()) | set(trx_results.keys()) | set(cart_void_by_user.keys())
     users = db.query(User).filter(User.id.in_(all_user_ids)).all() if all_user_ids else []
     user_map = {u.id: u for u in users}
 
@@ -1334,6 +1354,8 @@ def get_cashier_audit_analysis(
     total_overage = 0.0
     total_void_amount = 0.0
     total_void_count = 0
+    total_cart_void_count = 0
+    total_cart_void_amount = 0.0
     total_tax_collected = 0.0
     total_dpp_collected = 0.0
     high_risk_count = 0
@@ -1345,6 +1367,7 @@ def get_cashier_audit_analysis(
 
         sr = shift_results.get(uid)
         tr = trx_results.get(uid)
+        cv = cart_void_by_user.get(uid)
 
         shift_count = int(sr.shift_count or 0) if sr else 0
         shortage = float(sr.shortage or 0) if sr else 0.0
@@ -1357,6 +1380,8 @@ def get_cashier_audit_analysis(
         dpp_amt = float(tr.total_dpp or 0) if tr else 0.0
         void_count = int(tr.void_count or 0) if tr else 0
         void_amt = float(tr.void_amount or 0) if tr else 0.0
+        cart_void_count = int(cv["count"]) if cv else 0
+        cart_void_amt = round(float(cv["amount"]), 2) if cv else 0.0
 
         void_rate = round((void_count / total_trxs * 100), 2) if total_trxs > 0 else 0.0
 
@@ -1364,13 +1389,15 @@ def get_cashier_audit_analysis(
         total_overage += overage
         total_void_amount += void_amt
         total_void_count += void_count
+        total_cart_void_count += cart_void_count
+        total_cart_void_amount += cart_void_amt
         total_tax_collected += tax_amt
         total_dpp_collected += dpp_amt
 
-        if void_rate >= 5.0 or shortage >= 100000:
+        if void_rate >= 5.0 or shortage >= 100000 or cart_void_count >= 25 or cart_void_amt >= 1000000:
             risk_level = "TINGGI"
             high_risk_count += 1
-        elif void_rate >= 2.0 or shortage >= 25000:
+        elif void_rate >= 2.0 or shortage >= 25000 or cart_void_count >= 10 or cart_void_amt >= 250000:
             risk_level = "SEDANG"
         else:
             risk_level = "NORMAL"
@@ -1390,11 +1417,13 @@ def get_cashier_audit_analysis(
             "void_count": void_count,
             "void_amount": void_amt,
             "void_rate_pct": void_rate,
+            "cart_void_count": cart_void_count,
+            "cart_void_amount": cart_void_amt,
             "risk_level": risk_level
         })
 
     risk_rank = {"TINGGI": 1, "SEDANG": 2, "NORMAL": 3}
-    items.sort(key=lambda x: (risk_rank.get(x["risk_level"], 9), -x["shortage"], -x["void_amount"]))
+    items.sort(key=lambda x: (risk_rank.get(x["risk_level"], 9), -x["shortage"], -x["cart_void_amount"], -x["void_amount"]))
 
     return {
         "start_date": start_dt.strftime("%Y-%m-%d"),
@@ -1408,6 +1437,8 @@ def get_cashier_audit_analysis(
             "total_overage": round(total_overage, 2),
             "total_void_amount": round(total_void_amount, 2),
             "total_void_count": total_void_count,
+            "total_cart_void_count": total_cart_void_count,
+            "total_cart_void_amount": round(total_cart_void_amount, 2),
             "high_risk_cashiers": high_risk_count
         },
         "items": items

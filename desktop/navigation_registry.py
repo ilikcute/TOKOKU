@@ -896,6 +896,21 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "tab": "report_cashier_audit",
         "action": "_open_report_cashier_audit"
     },
+    "report_cart_void": {
+        "title": "Laporan Pembatalan Item & Keranjang POS",
+        "icon": "",
+        "perm": ["eod_z_report", "report_sales", "report_financial", "settings_rbac"],
+        "category": "Laporan-laporan",
+        "tab": "report_cart_void",
+        "action": "_open_report_cart_void",
+        "view": {
+            "header_title": "LAPORAN PEMBATALAN ITEM & KERANJANG POS",
+            "module": "desktop.views.report_cart_void_view",
+            "class_name": "ReportCartVoidView",
+            "loader": "load_data",
+            "aliases": ["cart_void_report", "report_cancel"]
+        }
+    },
     "report_attendance": {
         "title": "Laporan Rekapitulasi Absensi & Kehadiran Karyawan",
         "icon": "",
@@ -1029,7 +1044,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
             "report_accounting_ap", "report_accounting_ar", "report_tax",
             "report_stock_overview", "report_kkso",
             "report_financial",
-            "report_product_abc", "report_dead_stock", "report_cashier_audit",
+            "report_product_abc", "report_dead_stock", "report_cashier_audit", "report_cart_void",
             "report_attendance",
             "report_owner_insights"
         ]

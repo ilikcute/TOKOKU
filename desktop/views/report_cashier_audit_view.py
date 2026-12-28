@@ -155,7 +155,8 @@ class ReportCashierAuditView(tk.Frame):
 
         cols = (
             "no", "username", "full_name", "shifts", "trxs", "sales", "tax",
-            "shortage", "overage", "net_diff", "void_qty", "void_amt", "void_pct", "risk"
+            "shortage", "overage", "net_diff", "void_qty", "void_amt", "void_pct",
+            "cart_void_qty", "cart_void_amt", "risk"
         )
         self.tree = ttk.Treeview(tbl_inner, columns=cols, show="headings", height=15, selectmode="browse")
 
@@ -173,6 +174,8 @@ class ReportCashierAuditView(tk.Frame):
             ("void_qty", "Void Qty", 60, "e"),
             ("void_amt", "Nominal Void", 95, "e"),
             ("void_pct", "Void %", 65, "center"),
+            ("cart_void_qty", "Batal Item", 75, "e"),
+            ("cart_void_amt", "Nominal Batal", 105, "e"),
             ("risk", "Tingkat Risiko", 95, "center")
         ]
 
@@ -196,6 +199,7 @@ class ReportCashierAuditView(tk.Frame):
         setup_treeview_zebra_striping(self.tree)
         self.tree.tag_configure("tag_high_risk", background=BG_ERROR_CONTAINER, foreground=TEXT_ERROR)
         self.tree.tag_configure("tag_med_risk", background=BG_WARNING_CONTAINER, foreground=TEXT_WARNING)
+        self.tree.bind("<Double-1>", self._on_row_double_click)
 
         # Paginator
         self.paginator = TablePaginator(tbl_card, on_page_changed_callback=self._render_current_page, page_size=25)
@@ -337,8 +341,27 @@ class ReportCashierAuditView(tk.Frame):
                 row.get("void_count", 0),
                 format_rupiah(row.get("void_amount", 0.0)),
                 f"{row.get('void_rate_pct', 0.0):.1f}%",
+                row.get("cart_void_count", 0),
+                format_rupiah(row.get("cart_void_amount", 0.0)),
                 f"[!] {risk}" if risk == "TINGGI" else (f"[!] {risk}" if risk == "SEDANG" else "Normal")
             ), tags=(tag,))
+
+    def _on_row_double_click(self, _event=None):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        vals = self.tree.item(sel[0]).get("values") or []
+        if len(vals) < 2:
+            return
+        username = str(vals[1] or "").strip()
+        if not username or username == "-":
+            return
+        if self.main_app and hasattr(self.main_app, "_open_report_cart_void"):
+            self.main_app._open_report_cart_void(
+                initial_cashier=username,
+                initial_start=self.ent_start_date.get().strip() or None,
+                initial_end=self.ent_end_date.get().strip() or None,
+            )
 
     def _sort_column(self, col_id):
         pass
@@ -360,7 +383,8 @@ class ReportCashierAuditView(tk.Frame):
         headers = [
             "No", "Username", "Nama Lengkap", "Total Shift", "Total Transaksi",
             "Total Omset Penjualan", "Total PPN Dipungut", "Selisih Kurang (Shortage)", "Selisih Lebih (Overage)",
-            "Net Selisih Kas", "Jumlah Void", "Total Nominal Void", "Rasio Void (%)", "Tingkat Risiko"
+            "Net Selisih Kas", "Jumlah Void", "Total Nominal Void", "Rasio Void (%)",
+            "Jumlah Batal Item/Keranjang", "Nominal Batal Item/Keranjang", "Tingkat Risiko"
         ]
         rows = [
             [
@@ -377,6 +401,8 @@ class ReportCashierAuditView(tk.Frame):
                 r.get("void_count", 0),
                 r.get("void_amount", 0.0),
                 f"{r.get('void_rate_pct', 0.0):.2f}%",
+                r.get("cart_void_count", 0),
+                r.get("cart_void_amount", 0.0),
                 r.get("risk_level", "NORMAL")
             ]
             for idx, r in enumerate(self.filtered_items, start=1)

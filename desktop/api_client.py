@@ -1298,6 +1298,41 @@ class APIClient:
         if limit is not None: params["limit"] = int(limit)
         return self.request("GET", "/api/pos/transactions/details", params=params or None)
 
+    def log_pos_cart_void(self, payload: dict):
+        """Catat kejadian hapus item, turun Qty, batal keranjang, atau hapus pending ke AuditLog."""
+        return self.request("POST", "/api/pos/cart-void-log", data=payload)
+
+    def get_cart_void_report(
+        self,
+        store_id=None,
+        start_date=None,
+        end_date=None,
+        reason=None,
+        cashier_id=None,
+        cashier_username=None,
+        action=None,
+        q=None,
+        page=1,
+        limit=25,
+    ):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        if reason and reason not in ("ALL", "Semua Alasan"): params["reason"] = reason
+        if cashier_id is not None: params["cashier_id"] = int(cashier_id)
+        if cashier_username and cashier_username not in ("ALL", "Semua Kasir"): params["cashier_username"] = cashier_username
+        if action and action not in ("ALL", "Semua Aksi"): params["action"] = action
+        if q: params["q"] = q
+        if page is not None: params["page"] = int(page)
+        if limit is not None: params["limit"] = int(limit)
+        return self.request("GET", "/api/pos/reports/cart-voids", params=params or None)
+
+    def get_all_cart_void_report(self, **kwargs):
+        kwargs["page"] = 1
+        kwargs["limit"] = 5000
+        return self.get_cart_void_report(**kwargs)
+
     def get_promo_usage_report(self, store_id=None, start_date=None, end_date=None, promo_type=None, q=None, page=None, limit=None):
         params = {}
         if store_id is not None: params["store_id"] = store_id
