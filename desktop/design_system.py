@@ -367,6 +367,10 @@ def pack_filter_control(
     eff = target or w
     if width_px is not None:
         w_px = scale_dpi(width_px)
+    elif hasattr(w, "winfo_reqwidth"):
+        border_extra = 2 if (target is not None and target is not w) else 0
+        eff_req = eff.winfo_reqwidth() if hasattr(eff, "winfo_reqwidth") else 0
+        w_px = max(scale_dpi(60), w.winfo_reqwidth() + border_extra, eff_req)
     elif hasattr(eff, "winfo_reqwidth"):
         w_px = max(scale_dpi(60), eff.winfo_reqwidth())
     else:
@@ -698,10 +702,10 @@ def ds_filter_button(
     command=None,
     variant="secondary",
     style=None,
-    size="filter",
+    size="md",
     **kwargs
 ):
-    """Tombol filter terstandarisasi (size='filter', tinggi rendered 28px)."""
+    """Tombol filter terstandarisasi (default size='md', tinggi 40px lewat pack_filter_control, padx 16px)."""
     actual_variant = style or variant
     from desktop.views.button_helper import create_btn_filter
     return create_btn_filter(parent, text=text, command=command, variant=actual_variant, size=size, **kwargs)

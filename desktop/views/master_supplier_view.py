@@ -916,7 +916,7 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
     def export_suppliers(self):
         filepath = filedialog.asksaveasfilename(
             parent=self,
-            title="Export Data Master Supplier",
+            title="Ekspor Data Master Supplier",
             defaultextension=".xlsx",
             filetypes=[("Excel Workbook (*.xlsx)", "*.xlsx"), ("CSV UTF-8 (*.csv)", "*.csv")]
         )
@@ -987,7 +987,7 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
                 messagebox.showinfo("Tidak Ada Data", "Tidak ada data supplier untuk diekspor!", parent=self)
                 return
             messagebox.showinfo(
-                "Export Berhasil",
+                "Ekspor Berhasil",
                 f"Berhasil mengekspor {count} data supplier ke:\n{path}",
                 parent=self
             )
@@ -995,6 +995,6 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Gagal Export", f"Terjadi kesalahan saat mengekspor data: {err}", parent=self)
+            messagebox.showerror("Gagal Ekspor", f"Terjadi kesalahan saat mengekspor data: {err}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

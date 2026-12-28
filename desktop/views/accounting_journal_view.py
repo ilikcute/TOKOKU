@@ -502,7 +502,7 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
             width_px=195,
         )
 
-        pack_filter_control(tb_r2, ds_filter_button, text="Tampilkan", style="primary", command=self.load_data, gap=SP_8)
+        pack_filter_control(tb_r2, ds_filter_button, text="Tampilkan", style="secondary", command=self.load_data, gap=SP_8)
         pack_filter_control(tb_r2, ds_filter_button, text="↺ Reset", style="secondary", command=self._reset_filters, gap=0)
 
         self.lbl_gl_summary.configure(text="Menampilkan 0 dari 0 entri  •  Seimbang (D == K)", fg=COLOR_GREEN)

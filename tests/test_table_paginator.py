@@ -138,29 +138,49 @@ def test_paginator_option_all_over_threshold_confirm_and_cancel(root):
 
 
 def test_paginator_set_compact_updates_buttons_and_page_size_selector(root):
+    from desktop.styles import scale_dpi
+
     frame = tk.Frame(root)
+    frame.pack()
     paginator = TablePaginator(frame, lambda: None, page_size=25, compact=True)
+    paginator.pack(fill="x")
     paginator.update_pagination(100)
-    assert paginator.btn_first.cget("text") == "«"
-    assert paginator.btn_last.cget("text") == "»"
+    root.update_idletasks()
+
+    for btn, sym, tip in (
+        (paginator.btn_first, "«", "Halaman Pertama"),
+        (paginator.btn_prev, "‹", "Halaman Sebelumnya"),
+        (paginator.btn_next, "›", "Halaman Berikutnya"),
+        (paginator.btn_last, "»", "Halaman Terakhir"),
+    ):
+        assert btn.cget("text") == sym
+        assert getattr(btn, "_tooltip_text", "") == tip
+        slot = btn.master.master if getattr(btn, "_owns_border_frame", False) else btn.master
+        assert slot.winfo_reqwidth() == scale_dpi(40)
+        assert slot.winfo_reqheight() == scale_dpi(40)
+
     assert paginator._size_box.winfo_manager() == ""
-    assert paginator.lbl_page.cget("text") == "1 / 4"
-    assert paginator.lbl_info.cget("text") == "1-25 / 100"
+    assert paginator.lbl_page.cget("text") == "Hal 1 / 4"
+    assert paginator.lbl_info.cget("text") == "Menampilkan 1-25 dari 100 data"
 
     paginator.set_compact(False)
-    assert paginator.btn_first.cget("text") == "Awal"
-    assert paginator.btn_prev.cget("text") == "◀ Prev"
-    assert paginator.btn_next.cget("text") == "Next ▶"
-    assert paginator.btn_last.cget("text") == "Akhir"
+    assert paginator.btn_first.cget("text") == "«"
+    assert paginator.btn_prev.cget("text") == "‹"
+    assert paginator.btn_next.cget("text") == "›"
+    assert paginator.btn_last.cget("text") == "»"
     assert paginator._size_box.winfo_manager() == "pack"
     assert paginator.lbl_page.cget("text") == "Hal 1 / 4"
-    assert paginator.lbl_info.cget("text") == "Menampilkan 1-25 dari 100 data (25 baris/hal)"
+    assert paginator.lbl_info.cget("text") == "Menampilkan 1-25 dari 100 data"
+
+    paginator.update_pagination(15218)
+    assert paginator.lbl_page.cget("text") == "Hal 1 / 609"
+    assert paginator.lbl_info.cget("text") == "Menampilkan 1-25 dari 15.218 data"
 
     paginator.set_compact(True)
     assert paginator.btn_first.cget("text") == "«"
-    assert paginator.btn_prev.cget("text") == "◀"
-    assert paginator.btn_next.cget("text") == "▶"
+    assert paginator.btn_prev.cget("text") == "‹"
+    assert paginator.btn_next.cget("text") == "›"
     assert paginator.btn_last.cget("text") == "»"
     assert paginator._size_box.winfo_manager() == ""
-    assert paginator.lbl_page.cget("text") == "1 / 4"
-    assert paginator.lbl_info.cget("text") == "1-25 / 100"
+    assert paginator.lbl_page.cget("text") == "Hal 1 / 609"
+    assert paginator.lbl_info.cget("text") == "Menampilkan 1-25 dari 15.218 data"

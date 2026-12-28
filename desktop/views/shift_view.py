@@ -231,7 +231,7 @@ class ShiftView(tk.Frame):
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         self._filter_act_box = act_box
         self._btn_apply_filter = make_toolbar_button(
-            act_box, create_btn_primary, text="Tampilkan", command=self.load_history,
+            act_box, create_btn_secondary, text="Tampilkan", command=self.load_history,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=SP_8, size="md",
         )
         self._btn_reset_filter = make_toolbar_button(
@@ -621,7 +621,7 @@ class ShiftView(tk.Frame):
         btn_start = create_btn_primary(
             dlg.bottom_bar, text="Buka Shift", size="md"
         )
-        btn_start.pack(side="right", padx=(SP_0, SP_0))
+        btn_start.pack(side="right", padx=(SP_8, SP_0))
         dlg._sync_footer_order()
 
         card = tk.Frame(dlg.card_container, bg=BG_MODAL_CANVAS, padx=scale_dpi(SP_8), pady=scale_dpi(SP_8))
@@ -876,7 +876,7 @@ class ShiftView(tk.Frame):
         btn_save = create_btn_save(
             dlg.bottom_bar, text="Simpan Mutasi Kas", size="md"
         )
-        btn_save.pack(side="right", padx=(SP_0, SP_0))
+        btn_save.pack(side="right", padx=(SP_8, SP_0))
         dlg._sync_footer_order()
 
         card = tk.Frame(dlg.card_container, bg=BG_MODAL_CANVAS, padx=scale_dpi(SP_8), pady=scale_dpi(SP_8))

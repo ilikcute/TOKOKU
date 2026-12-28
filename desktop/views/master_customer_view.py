@@ -1363,13 +1363,13 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 return
             count, path = res
             if not path:
-                messagebox.showinfo("Export", "Tidak ada data pelanggan untuk diekspor!", parent=self)
+                messagebox.showinfo("Ekspor", "Tidak ada data pelanggan untuk diekspor!", parent=self)
                 return
-            messagebox.showinfo("Export Berhasil", f"Berhasil mengekspor {count} data pelanggan ke file:\n{path}", parent=self)
+            messagebox.showinfo("Ekspor Berhasil", f"Berhasil mengekspor {count} data pelanggan ke file:\n{path}", parent=self)
 
         def _on_err(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor data: {err}", parent=self)
+            messagebox.showerror("Ekspor Gagal", f"Gagal mengekspor data: {err}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

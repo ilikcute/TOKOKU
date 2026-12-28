@@ -1244,17 +1244,9 @@ class RBACDialog(StandardModal):
             bg=BG_MODAL_CANVAS,
         ).pack(side="right", padx=(SP_0, SP_8))
 
-        # Users Footer (dipasang side="bottom" lebih dulu agar selalu terlihat)
+        # Users Footer (jumlah pengguna sudah ditampilkan di TablePaginator)
         u_footer = tk.Frame(tab_users, bg=BG_MODAL_CANVAS, pady=SP_4)
         u_footer.pack(fill="x", side="bottom", pady=(SP_4, SP_0))
-        self.lbl_user_count = tk.Label(
-            u_footer,
-            text="Total: 0 Pengguna",
-            font=font_px(FONT_SIZE_CAPTION, "bold"),
-            fg=TEXT_MUTED,
-            bg=BG_MODAL_CANVAS,
-        )
-        self.lbl_user_count.pack(side="left")
         tk.Label(
             u_footer,
             text="Klik ganda baris untuk mengedit pengguna",
@@ -1571,12 +1563,6 @@ class RBACDialog(StandardModal):
                 ),
                 tags=(get_zebra_tag(idx),),
             )
-
-        if hasattr(self, "lbl_user_count"):
-            if total_disp == total_all:
-                self.lbl_user_count.configure(text=f"Total: {total_all} Pengguna")
-            else:
-                self.lbl_user_count.configure(text=f"Menampilkan {total_disp} dari {total_all} Pengguna")
 
     def _render_roles_table(self):
         for item in self.tree_roles.get_children():

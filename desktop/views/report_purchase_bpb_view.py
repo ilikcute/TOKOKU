@@ -92,7 +92,7 @@ class BPBDetailModal(StandardModal):
     def _build_ui(self):
         self.btn_cancel.configure(text="Tutup Rincian [Esc]")
         btn_export = create_btn_outline(
-            self.bottom_bar, text="Export Excel",
+            self.bottom_bar, text="Ekspor Excel",
             command=self._export_detail_excel, size="sm"
         )
         btn_export.pack(side="right", padx=(SP_0, SP_8))
@@ -538,7 +538,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         act_box = tk.Frame(filt_row, bg=BG_SURFACE_CARD)
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         make_toolbar_button(
-            act_box, create_btn_secondary, text="Tampilkan", command=self.load_data,
+            act_box, create_btn_primary, text="Tampilkan", command=self.load_data,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
 
@@ -558,7 +558,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_4))
 
-        self.btn_detail = create_btn_primary(
+        self.btn_detail = create_btn_secondary(
             filt_row2, text="Lihat Rincian BPB",
             command=self._view_selected_detail, padx=SP_16, pady=SP_4
         )
@@ -566,7 +566,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         self.btn_detail.configure(state="disabled")
 
         btn_export = create_btn_secondary(
-            filt_row2, text="Export Excel",
+            filt_row2, text="Ekspor Excel",
             command=self._export_summary_excel, padx=SP_12, pady=SP_4
         )
         btn_export.pack(side="right")
@@ -959,7 +959,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
             ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
 
             ws.merge_cells("A2:N2")
-            ws["A2"] = f"Periode: {sd} s.d {ed}   |   Waktu Export: {now_time_str} WIB"
+            ws["A2"] = f"Periode: {sd} s.d {ed}   |   Waktu Ekspor: {now_time_str} WIB"
             ws["A2"].font = Font(name="Arial", size=9, italic=True, color="475569")
             ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
 

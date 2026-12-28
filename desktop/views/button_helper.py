@@ -847,11 +847,11 @@ def create_btn_close(parent, text="Tutup", command=None, size="md", **kwargs):
     variant = kwargs.pop("variant", "secondary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
-def create_btn_filter(parent, text="Filter", command=None, variant="secondary", size="filter", **kwargs):
+def create_btn_filter(parent, text="Tampilkan", command=None, variant="secondary", size="filter", **kwargs):
     """
     Tombol Filter Standar Resmi TOKOKU:
-    - Ukuran presisi 'filter' (tinggi rendered 28px) selaras dengan CTkEntry & Combobox
-    - Menggunakan varian default 'secondary' atau 'outline'
+    - Varian default 'secondary' atau 'outline' (atau 'primary' di layar laporan)
+    - Pakai size='md' (tinggi 40px, padx 16px) di dalam pack_filter_control / make_toolbar_button
     """
     style = kwargs.pop("style", None)
     actual_variant = style or variant

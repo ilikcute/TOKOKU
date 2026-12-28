@@ -106,7 +106,7 @@ class ReportProductABCView(tk.Frame):
         act_box = tk.Frame(tb_r2, bg=BG_SURFACE_CARD)
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         make_toolbar_button(
-            act_box, create_btn_primary, text="Terapkan Filter", command=self.load_data,
+            act_box, create_btn_primary, text="Tampilkan", command=self.load_data,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
 

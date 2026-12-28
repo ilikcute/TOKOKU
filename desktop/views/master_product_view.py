@@ -2046,7 +2046,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         filepath = filedialog.asksaveasfilename(
             parent=self,
-            title="Export Data Master Produk",
+            title="Ekspor Data Master Produk",
             defaultextension=".xlsx",
             filetypes=[("Excel Workbook (*.xlsx)", "*.xlsx"), ("CSV UTF-8 (*.csv)", "*.csv")]
         )
@@ -2064,7 +2064,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         sort_reverse = self.sort_reverse
 
         # Indikasi loading UI
-        orig_btn_text = "Export"
+        orig_btn_text = "Ekspor"
         if hasattr(self, "btn_export"):
             try:
                 self.btn_export.configure(state="disabled", text="Mengekspor...")
@@ -2326,7 +2326,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     pass
             total_count, out_file = result
             messagebox.showinfo(
-                "Export Berhasil",
+                "Ekspor Berhasil",
                 f"Berhasil mengekspor seluruh {total_count:,} data produk ke:\n{out_file}",
                 parent=self
             )
@@ -2344,7 +2344,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 except Exception:
                     pass
             messagebox.showerror(
-                "Gagal Export",
+                "Gagal Ekspor",
                 f"Terjadi kesalahan saat mengekspor data:\n{err}",
                 parent=self
             )

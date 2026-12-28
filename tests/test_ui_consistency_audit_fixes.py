@@ -140,3 +140,76 @@ def test_backoffice_views_free_of_ctk_combo_and_low_contrast_headers():
     assert not ctk_combos, f"Unexpected CTkComboBox remaining: {ctk_combos}"
     assert not non_kiosk_ctk_entries, f"Unexpected non-kiosk CTkEntry remaining: {non_kiosk_ctk_entries}"
     assert not bad_headers, f"Low-contrast modal headers remaining: {bad_headers}"
+
+
+def test_tampilkan_button_geometry_no_clipping_and_uniform_height(tk_root):
+    from desktop.design_system import ds_filter_button, make_toolbar_button, pack_filter_control
+    from desktop.styles import INPUT_HEIGHT_MD, scale_dpi
+    from desktop.views.button_helper import create_btn_primary, create_btn_secondary
+
+    frame = tk.Frame(tk_root)
+    frame.pack()
+
+    b_pack_sec = pack_filter_control(frame, ds_filter_button, text="Tampilkan", style="secondary")
+    b_pack_pri = pack_filter_control(frame, ds_filter_button, text="Tampilkan", style="primary")
+    b_tb_sec = make_toolbar_button(frame, create_btn_secondary, text="Tampilkan", size="md")
+    b_tb_pri = make_toolbar_button(frame, create_btn_primary, text="Tampilkan", size="md")
+
+    expected_h = scale_dpi(INPUT_HEIGHT_MD)
+    for name, btn in (
+        ("pack_sec", b_pack_sec),
+        ("pack_pri", b_pack_pri),
+        ("tb_sec", b_tb_sec),
+        ("tb_pri", b_tb_pri),
+    ):
+        target = btn._geom_target()
+        eff = target or btn
+        holder = eff.master
+        border_extra = 2 if (target is not None and target is not btn) else 0
+        holder_w = int(holder.cget("width"))
+        assert holder_w >= btn.winfo_reqwidth() + border_extra, (
+            f"{name} clipped: holder_w={holder_w} < req={btn.winfo_reqwidth()} + {border_extra}"
+        )
+        assert holder.winfo_reqheight() == expected_h, (
+            f"{name} height={holder.winfo_reqheight()} != {expected_h}"
+        )
+
+    assert int((b_pack_sec._geom_target() or b_pack_sec).master.cget("width")) == int(
+        (b_tb_sec._geom_target() or b_tb_sec).master.cget("width")
+    )
+    assert int(b_pack_pri.master.cget("width")) == int(b_tb_pri.master.cget("width"))
+
+
+def test_tampilkan_button_variant_consistency_across_views():
+    views_dir = pathlib.Path(__file__).resolve().parents[1] / "desktop" / "views"
+    secondary_views = {
+        "accounting_journal_view.py": r'ds_filter_button,\s*text="Tampilkan",\s*style="secondary"',
+        "accounting_shared_view.py": r'ds_filter_button,\s*text="Tampilkan",\s*style="secondary"',
+        "attendance_view.py": r'ds_filter_button,\s*text="Tampilkan",\s*style="secondary"',
+        "employee_leave_view.py": r'ds_filter_button,\s*text="Tampilkan"(?!.*style="primary")',
+        "employee_schedule_view.py": r'ds_filter_button,\s*text="Tampilkan",\s*style="secondary"',
+        "shift_view.py": r'create_btn_secondary,\s*text="Tampilkan"',
+    }
+    primary_report_views = [
+        "report_attendance_view.py",
+        "report_cart_void_view.py",
+        "report_cashier_audit_view.py",
+        "report_movement_summary_view.py",
+        "report_owner_insights_view.py",
+        "report_product_abc_view.py",
+        "report_promo_usage_view.py",
+        "report_purchase_bpb_view.py",
+        "report_purchase_return_view.py",
+        "report_sales_return_view.py",
+        "report_sales_view.py",
+        "report_stock_card_view.py",
+        "report_tax_recap_view.py",
+    ]
+    for fname, pattern in secondary_views.items():
+        src = (views_dir / fname).read_text(encoding="utf-8")
+        assert re.search(pattern, src), f"{fname} missing secondary Tampilkan pattern: {pattern}"
+    for fname in primary_report_views:
+        src = (views_dir / fname).read_text(encoding="utf-8")
+        assert re.search(r'create_btn_primary,\s*text="Tampilkan"', src), (
+            f"{fname} must use create_btn_primary for Tampilkan"
+        )

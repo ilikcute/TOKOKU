@@ -349,7 +349,7 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
         )
         date_range.pack(side="left", padx=(0, SP_8))
 
-        pack_filter_control(tb_r2, ds_filter_button, text="Tampilkan", style="primary", command=self.load_data, gap=SP_8)
+        pack_filter_control(tb_r2, ds_filter_button, text="Tampilkan", style="secondary", command=self.load_data, gap=SP_8)
         pack_filter_control(tb_r2, ds_filter_button, text="↺ Reset", style="secondary", command=self._reset_filters, gap=0)
 
         self.card_count.configure(text=f"Menampilkan 0 dari 0 {cfg['record_label']} (0 aktif)")

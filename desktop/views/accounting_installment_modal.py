@@ -69,7 +69,7 @@ class InstallmentPaymentModal(StandardModal):
 
         btn_action_text = "Simpan Pembayaran Utang" if is_ap else "Simpan Setoran Piutang"
         self.btn_submit = create_btn_save(self.bottom_bar, text=btn_action_text, command=self._submit_installment, size="md")
-        self.btn_submit.pack(side="right", padx=(SP_0, SP_0))
+        self.btn_submit.pack(side="right", padx=(SP_8, SP_0))
         self._sync_footer_order()
 
         main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=scale_dpi(SP_8), pady=scale_dpi(SP_8))

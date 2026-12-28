@@ -583,7 +583,7 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
         r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
-            r1, text="SALDO AWAL BUKU BESAR & MODAL PEMILIK",
+            r1, text="Saldo Awal Buku Besar & Modal Pemilik",
             font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(0, 8))
 
@@ -592,9 +592,6 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
             command=self._on_save, size="sm"
         )
         self.btn_save_top.pack(side="right")
-
-        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data, size="sm")
-        btn_refresh.pack(side="right", padx=(0, SP_4))
 
         # Row 2: Kontrol Filter Toko, Tahun, & Summary Counter di Kanan
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)

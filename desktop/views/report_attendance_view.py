@@ -192,15 +192,15 @@ class ReportAttendanceView(tk.Frame):
         act_box = tk.Frame(r2, bg=BG_SURFACE_CARD)
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         make_toolbar_button(
-            act_box, create_btn_secondary, text="Tampilkan", command=self._on_search,
+            act_box, create_btn_primary, text="Tampilkan", command=self._on_search,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
 
-        btn_print = create_btn_primary(r2, text="Cetak Rekap A4", command=self._print_html_report, size="sm")
+        btn_print = create_btn_secondary(r2, text="Cetak Rekap A4", command=self._print_html_report, size="sm")
         btn_print.pack(side="right", padx=(SP_4, 0))
 
-        btn_excel = create_btn_secondary(r2, text="Export Excel", command=self._export_excel, size="sm")
-        btn_excel.pack(side="right", padx=(SP_4, 0))
+        btn_excel = create_btn_secondary(r2, text="Ekspor Excel", command=self._export_excel, size="sm")
+        btn_excel.pack(side="right", padx=(SP_8, 0))
 
         btn_csv = create_btn_outline(r2, text="CSV", command=self._export_csv, size="sm")
         btn_csv.pack(side="right")
@@ -647,7 +647,7 @@ class ReportAttendanceView(tk.Frame):
             if not self.winfo_exists():
                 return
             if exc:
-                messagebox.showerror("Export Gagal", f"Gagal mengekspor data:\n{exc}", parent=self)
+                messagebox.showerror("Ekspor Gagal", f"Gagal mengekspor data:\n{exc}", parent=self)
                 return
             if res.get("empty"):
                 messagebox.showwarning("Peringatan", "Tidak ada data absensi untuk diekspor.", parent=self)

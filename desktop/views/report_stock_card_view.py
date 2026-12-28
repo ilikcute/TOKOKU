@@ -193,7 +193,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
 
         # Export Buttons di kanan Row 1
         self.btn_export_excel = create_btn_secondary(
-            row1, text="Export Excel", command=self._export_excel, size="sm"
+            row1, text="Ekspor Excel", command=self._export_excel, size="sm"
         )
         self.btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
 
@@ -221,7 +221,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         act_box = tk.Frame(row2, bg=BG_SURFACE_CARD)
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         self.btn_query = make_toolbar_button(
-            act_box, create_btn_primary, text="Tampilkan Kartu Stok",
+            act_box, create_btn_primary, text="Tampilkan",
             command=self.load_stock_card,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
@@ -625,7 +625,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
     def _export_excel(self):
         movements = self._get_filtered_export_movements()
         if not self.card_data or not movements:
-            messagebox.showinfo("Export", "Tidak ada data kartu stok untuk diekspor!", parent=self)
+            messagebox.showinfo("Ekspor", "Tidak ada data kartu stok untuk diekspor!", parent=self)
             return
 
         if not HAS_OPENPYXL:
@@ -670,18 +670,18 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
 
         def _on_done(res):
             if self.winfo_exists() and res:
-                messagebox.showinfo("Export Sukses", f"Laporan Kartu Stok disimpan ke:\n{res}", parent=self)
+                messagebox.showinfo("Ekspor Sukses", f"Laporan Kartu Stok disimpan ke:\n{res}", parent=self)
 
         def _on_error(err):
             if self.winfo_exists():
-                messagebox.showerror("Export Gagal", f"Gagal mengekspor: {err}", parent=self)
+                messagebox.showerror("Ekspor Gagal", f"Gagal mengekspor: {err}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_stock_card_view:bg_4")
 
     def _export_csv(self):
         movements = self._get_filtered_export_movements()
         if not self.card_data or not movements:
-            messagebox.showinfo("Export", "Tidak ada data kartu stok untuk diekspor!", parent=self)
+            messagebox.showinfo("Ekspor", "Tidak ada data kartu stok untuk diekspor!", parent=self)
             return
 
         prod = dict(self.card_data.get("product", {}))
@@ -716,10 +716,10 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
 
         def _on_done(res):
             if self.winfo_exists() and res:
-                messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{res}", parent=self)
+                messagebox.showinfo("Ekspor Sukses", f"File CSV disimpan ke:\n{res}", parent=self)
 
         def _on_error(err):
             if self.winfo_exists():
-                messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {err}", parent=self)
+                messagebox.showerror("Ekspor Gagal", f"Gagal mengekspor CSV: {err}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_stock_card_view:bg_5")

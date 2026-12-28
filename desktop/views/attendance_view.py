@@ -46,7 +46,7 @@ from desktop.design_system import (
     build_action_toolbar, build_page_container, build_toolbar, build_tree_card,
     create_combobox_input, create_text_input, fit_modal_height,
     ds_filter_label, ds_filter_combobox, ds_search_entry, ds_filter_button,
-    make_toolbar_button,
+    make_toolbar_button, pack_filter_control,
 )
 from desktop.api_client import api_client, non_blocking_busy, run_in_background, ForbiddenError
 from desktop.config import client_config
@@ -296,28 +296,28 @@ class AttendanceView(tk.Frame):
         r2.pack(fill="x")
 
         ds_filter_label(r2, text="Toko / Cabang:").pack(side="left", padx=(2, SP_4))
-        self.cb_store = ds_filter_combobox(
-            r2, width=22,
-            command=lambda _: self.load_data()
+        self.cb_store = pack_filter_control(
+            r2, ds_filter_combobox, width=22,
+            command=lambda _: self.load_data(),
+            width_px=210,
         )
-        self.cb_store.pack(side="left", padx=(0, SP_8))
 
         ds_filter_label(r2, text="Tanggal:").pack(side="left", padx=(0, SP_4))
-        self.ent_date = ds_search_entry(
-            r2, width=12, font=FONT_SMALL, placeholder_text="YYYY-MM-DD"
+        self.ent_date = pack_filter_control(
+            r2, ds_search_entry, width=12, font=FONT_SMALL, placeholder_text="YYYY-MM-DD",
+            width_px=115,
         )
         self.ent_date.insert(0, str(today_wib()))
-        self.ent_date.pack(side="left", padx=(0, SP_8))
 
         ds_filter_label(r2, text="Cari Staf:").pack(side="left", padx=(0, SP_4))
-        self.ent_search = ds_search_entry(
-            r2, placeholder_text="Nama / NIK / ID...", width=160,
-            command=lambda: self._fetch_history()
+        self.ent_search = pack_filter_control(
+            r2, ds_search_entry, placeholder_text="Nama / NIK / ID...", width=160,
+            command=lambda: self._fetch_history(),
+            width_px=175,
         )
-        self.ent_search.pack(side="left", padx=(0, SP_8))
 
-        ds_filter_button(r2, text="Terapkan", style="secondary", command=self.load_data).pack(side="left", padx=(0, 4))
-        ds_filter_button(r2, text="Hari Ini", style="secondary", command=self._reset_to_today).pack(side="left")
+        pack_filter_control(r2, ds_filter_button, text="Tampilkan", style="secondary", command=self.load_data, gap=SP_8)
+        pack_filter_control(r2, ds_filter_button, text="Hari Ini", style="secondary", command=self._reset_to_today, gap=0)
 
         self.lbl_kpi_summary = tk.Label(
             r2, text="Hadir: 0 | Pulang: 0 | Terlambat: 0 | Cuti/Izin: 0 | Belum: 0",

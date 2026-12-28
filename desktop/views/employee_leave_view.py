@@ -379,7 +379,7 @@ class OvertimeRequestModal(StandardModal):
         rs_wrap.pack(fill="x")
 
     def _build_footer(self):
-        create_btn_primary(self.bottom_bar, text="Kirim Pengajuan Lembur", command=self._save, size="sm").pack(side="right")
+        create_btn_primary(self.bottom_bar, text="Kirim Pengajuan Lembur", command=self._save, size="sm").pack(side="right", padx=(SP_8, 0))
 
     def _save(self):
         u_val = self.cb_user.get()
@@ -564,7 +564,7 @@ class EmployeeLeaveView(tk.Frame):
             width_px=210,
         )
 
-        pack_filter_control(r2, ds_filter_button, text="Filter", command=self.load_data, gap=0)
+        pack_filter_control(r2, ds_filter_button, text="Tampilkan", command=self.load_data, gap=0)
 
         # 3. Tabel Utama & Paginasi
         table_card, tree_box = build_tree_card(container, expand=True, pady=(0, SP_8))

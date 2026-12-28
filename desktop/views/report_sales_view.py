@@ -577,7 +577,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         act_box = tk.Frame(filt_row1, bg=BG_SURFACE_CARD)
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         make_toolbar_button(
-            act_box, create_btn_secondary, text="Tampilkan",
+            act_box, create_btn_primary, text="Tampilkan",
             command=lambda: self.load_data(reset_page=True),
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
@@ -1468,9 +1468,9 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
             if not res:
                 return
             if res.get("empty"):
-                messagebox.showinfo("Export Excel", "Tidak ada data penjualan untuk diekspor pada filter aktif.", parent=top_parent)
+                messagebox.showinfo("Ekspor Excel", "Tidak ada data penjualan untuk diekspor pada filter aktif.", parent=top_parent)
             else:
-                messagebox.showinfo("Export Berhasil", f"Laporan Penjualan ({sheet_title}) berhasil diekspor ke:\n{res.get('filepath')}", parent=top_parent)
+                messagebox.showinfo("Ekspor Berhasil", f"Laporan Penjualan ({sheet_title}) berhasil diekspor ke:\n{res.get('filepath')}", parent=top_parent)
 
         def _on_export_error(err):
             messagebox.showerror("Export Gagal", f"Gagal mengekspor data ke Excel:\n{format_export_error(err, filepath)}", parent=top_parent)

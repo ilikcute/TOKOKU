@@ -452,7 +452,7 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
 
         # Bottom Action Bar
         btn_update = create_btn_save(dlg.bottom_bar, text="Simpan Perubahan", size="md", variant="primary")
-        btn_update.pack(side="right", padx=(0, 0))
+        btn_update.pack(side="right", padx=(SP_8, SP_0))
         dlg._sync_footer_order()
 
         fit_modal_height(dlg, inner, self)

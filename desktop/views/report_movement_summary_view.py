@@ -147,7 +147,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         act_box = tk.Frame(row1, bg=BG_SURFACE_CARD)
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         make_toolbar_button(
-            act_box, create_btn_primary, text="Tampilkan Rekap Mutasi",
+            act_box, create_btn_primary, text="Tampilkan",
             command=self.load_summary_data,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
@@ -188,7 +188,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self.chk_show_rp.pack(side="left", padx=(SP_8, SP_4))
 
         btn_export_excel = create_btn_secondary(
-            row2, text="Export Excel", size="sm", command=self._export_excel
+            row2, text="Ekspor Excel", size="sm", command=self._export_excel
         )
         btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
 
@@ -603,7 +603,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
 
     def _export_excel(self):
         if not self.filtered_data:
-            messagebox.showinfo("Export", "Tidak ada data rekap mutasi untuk diekspor!", parent=self)
+            messagebox.showinfo("Ekspor", "Tidak ada data rekap mutasi untuk diekspor!", parent=self)
             return
 
         if not HAS_OPENPYXL:
@@ -746,7 +746,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
 
         def _on_done(res):
             if self.winfo_exists() and res:
-                messagebox.showinfo("Export Sukses", f"Laporan Rekap Mutasi disimpan ke:\n{res}", parent=self)
+                messagebox.showinfo("Ekspor Sukses", f"Laporan Rekap Mutasi disimpan ke:\n{res}", parent=self)
 
         def _on_error(err):
             if self.winfo_exists():
@@ -756,7 +756,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
 
     def _export_csv(self):
         if not self.filtered_data:
-            messagebox.showinfo("Export", "Tidak ada data rekap mutasi untuk diekspor!", parent=self)
+            messagebox.showinfo("Ekspor", "Tidak ada data rekap mutasi untuk diekspor!", parent=self)
             return
 
         filename = filedialog.asksaveasfilename(
@@ -850,7 +850,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
 
         def _on_done_csv(res):
             if self.winfo_exists() and res:
-                messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{res}", parent=self)
+                messagebox.showinfo("Ekspor Sukses", f"File CSV disimpan ke:\n{res}", parent=self)
 
         def _on_error_csv(err):
             if self.winfo_exists():

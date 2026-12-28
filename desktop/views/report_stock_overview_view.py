@@ -151,7 +151,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
 
         # Actions on Right (Export & Lihat Kartu)
         self.btn_export_excel = create_btn_secondary(
-            row1, text="Export Excel", size="sm", command=self._export_excel
+            row1, text="Ekspor Excel", size="sm", command=self._export_excel
         )
         self.btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
 
@@ -554,7 +554,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
 
     def _export_excel(self):
         if not self.filtered_products:
-            messagebox.showinfo("Export", "Tidak ada data produk untuk diekspor!", parent=self)
+            messagebox.showinfo("Ekspor", "Tidak ada data produk untuk diekspor!", parent=self)
             return
 
         if not HAS_OPENPYXL:
@@ -617,7 +617,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
 
         def _on_done(res):
             if self.winfo_exists() and res:
-                messagebox.showinfo("Export Sukses", f"Laporan Posisi Stok disimpan ke:\n{res}", parent=self)
+                messagebox.showinfo("Ekspor Sukses", f"Laporan Posisi Stok disimpan ke:\n{res}", parent=self)
 
         def _on_error(err):
             if self.winfo_exists():
@@ -627,7 +627,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
 
     def _export_csv(self):
         if not self.filtered_products:
-            messagebox.showinfo("Export", "Tidak ada data produk untuk diekspor!", parent=self)
+            messagebox.showinfo("Ekspor", "Tidak ada data produk untuk diekspor!", parent=self)
             return
 
         filename = filedialog.asksaveasfilename(
@@ -679,7 +679,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
 
         def _on_done(res):
             if self.winfo_exists() and res:
-                messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{res}", parent=self)
+                messagebox.showinfo("Ekspor Sukses", f"File CSV disimpan ke:\n{res}", parent=self)
 
         def _on_error(err):
             if self.winfo_exists():

@@ -254,7 +254,7 @@ class ReportSalesReturnView(tk.Frame):
         act_box = tk.Frame(tb_r2, bg=BG_SURFACE_CARD)
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         make_toolbar_button(
-            act_box, create_btn_primary, text="Terapkan Filter", command=self.load_data,
+            act_box, create_btn_primary, text="Tampilkan", command=self.load_data,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=SP_8, size="md",
         )
         make_toolbar_button(
@@ -263,7 +263,7 @@ class ReportSalesReturnView(tk.Frame):
         )
 
         btn_export_excel = create_btn_secondary(
-            tb_r2, text="Export Excel", command=self._export_excel, size="sm"
+            tb_r2, text="Ekspor Excel", command=self._export_excel, size="sm"
         )
         btn_export_excel.pack(side="right", padx=(SP_4, 0))
 
@@ -469,7 +469,7 @@ class ReportSalesReturnView(tk.Frame):
 
     def _export_excel(self):
         if not self.filtered_data:
-            messagebox.showinfo("Export", "Tidak ada data retur untuk diekspor!", parent=self)
+            messagebox.showinfo("Ekspor", "Tidak ada data retur untuk diekspor!", parent=self)
             return
 
         if not HAS_OPENPYXL:
@@ -534,18 +534,18 @@ class ReportSalesReturnView(tk.Frame):
             if not res:
                 return
             if res.get("empty"):
-                messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
+                messagebox.showinfo("Ekspor", "Tidak ada data retur untuk dieskpor!", parent=self)
             else:
-                messagebox.showinfo("Export Sukses", f"Laporan berhasil disimpan ke:\n{res.get('filename')}", parent=self)
+                messagebox.showinfo("Ekspor Sukses", f"Laporan berhasil disimpan ke:\n{res.get('filename')}", parent=self)
 
         def _on_error(err):
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {err}", parent=self)
+            messagebox.showerror("Ekspor Gagal", f"Gagal mengekspor Excel: {err}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_sales_return_view:bg_2")
 
     def _export_csv(self):
         if not self.filtered_data:
-            messagebox.showinfo("Export", "Tidak ada data retur untuk diekspor!", parent=self)
+            messagebox.showinfo("Ekspor", "Tidak ada data retur untuk diekspor!", parent=self)
             return
 
         filename = filedialog.asksaveasfilename(
@@ -597,13 +597,13 @@ class ReportSalesReturnView(tk.Frame):
             if not self.winfo_exists():
                 return
             if res and res.get("empty"):
-                messagebox.showinfo("Export", "Tidak ada data retur untuk diekspor!", parent=self)
+                messagebox.showinfo("Ekspor", "Tidak ada data retur untuk diekspor!", parent=self)
             else:
-                messagebox.showinfo("Export Sukses", f"Laporan CSV berhasil disimpan ke:\n{filename}", parent=self)
+                messagebox.showinfo("Ekspor Sukses", f"Laporan CSV berhasil disimpan ke:\n{filename}", parent=self)
 
         def _on_csv_err(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {err}", parent=self)
+            messagebox.showerror("Ekspor Gagal", f"Gagal mengekspor CSV: {err}", parent=self)
 
         run_in_background(_bg_export_csv, on_done=_on_csv_done, on_error=_on_csv_err, root=self, channel="report_sales_return_view:bg_3")

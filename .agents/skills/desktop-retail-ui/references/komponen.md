@@ -118,6 +118,15 @@ Baris 2  Cari [....]  Filter [..]  Filter [..]  [Reset]  info urutan  ......  Me
 - **Segarkan:** hapus hanya bila terbukti sama dengan F5. Di layar bertab, F5 harus memuat ulang tab aktif; bila belum, pertahankan tombolnya atau perbaiki dulu `load_data()`.
 - **Judul:** hapus hanya judul yang mengulang breadcrumb. Judul bagian dalam layar tetap.
 
+## Tombol Tampilkan (filter)
+- **Label:** selalu `"Tampilkan"` (bukan `"Filter"` atau `"Terapkan"`, kecuali aksi isi qty massal non-filter).
+- **Ukuran seragam:** tinggi `40px` (`INPUT_HEIGHT_MD`), padding horizontal `16px` (`SP_16`), `size="md"`, lebar otomatis mengikuti teks (`winfo_reqwidth()` + tepi border 2px bila berbingkai) — **tidak boleh terpotong** dan tidak boleh memakai lebar paksa yang lebih kecil dari teks.
+- **Jarak:** `8px` (`SP_8`) terhadap tombol filter berdampingan (`Reset`, `Hari Ini`) dan kontrol filter sebelumnya (atau `16px` setelah kelompok rentang tanggal pada laporan).
+- **Varian** (mengikuti aturan *Satu primary per konteks*):
+  - **`secondary`** pada layar daftar/operasional yang sudah memiliki tombol `primary` di layar yang sama (misal `Tambah`, `Ajukan Baru`, `Catat Pembayaran`, `Cetak ID Card QR`, `Buka Shift`).
+  - **`primary`** pada layar laporan read-only (`report_*_view.py`) di mana `"Tampilkan"` adalah satu-satunya aksi `primary` di panel filter; tombol ekspor, cetak, dan rincian memakai `secondary`/`outline`.
+- **Komponen:** gunakan `pack_filter_control(..., ds_filter_button, ...)` pada baris filter daftar/operasional, atau `make_toolbar_button(..., create_btn_primary/secondary, height=INPUT_HEIGHT_MD, padx=SP_16, size="md")` pada baris filter laporan.
+
 ## Dialog form pendek (sampai 5 field)
 - Satu kolom, label di atas input, lebar input penuh, antar field 16px.
 - Tinggi dialog mengikuti isi (maksimal 90% layar), tidak ada ruang kosong di atas footer selain padding 24px. Jangan memakai `height` tetap yang lebih besar dari isi.

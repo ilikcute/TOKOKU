@@ -88,7 +88,7 @@ class PurchaseReturnDetailModal(StandardModal):
     def _build_ui(self):
         self.btn_cancel.configure(text="Tutup Rincian [Esc]")
         btn_export = create_btn_outline(
-            self.bottom_bar, text="Export Detail ke Excel", command=self._export_detail_excel, size="sm"
+            self.bottom_bar, text="Ekspor Detail ke Excel", command=self._export_detail_excel, size="sm"
         )
         btn_export.pack(side="right", padx=(SP_0, SP_8))
 
@@ -197,7 +197,7 @@ class PurchaseReturnDetailModal(StandardModal):
     def _export_detail_excel(self):
         items = self.ret_data.get("items", [])
         if not items:
-            messagebox.showinfo("Export", "Daftar barang retur kosong!", parent=self)
+            messagebox.showinfo("Ekspor", "Daftar barang retur kosong!", parent=self)
             return
 
         if not HAS_OPENPYXL:
@@ -243,10 +243,10 @@ class PurchaseReturnDetailModal(StandardModal):
 
         def _on_done(res):
             if res:
-                messagebox.showinfo("Export Sukses", f"File berhasil disimpan ke:\n{res}", parent=self)
+                messagebox.showinfo("Ekspor Sukses", f"File berhasil disimpan ke:\n{res}", parent=self)
 
         def _on_error(err):
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor: {err}", parent=self)
+            messagebox.showerror("Ekspor Gagal", f"Gagal mengekspor: {err}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_purchase_return_view:bg_1")
 
@@ -589,7 +589,7 @@ class ReportPurchaseReturnView(tk.Frame):
 
     def _export_excel(self):
         if not self.filtered_data:
-            messagebox.showinfo("Export", "Tidak ada data retur untuk diekspor!", parent=self)
+            messagebox.showinfo("Ekspor", "Tidak ada data retur untuk diekspor!", parent=self)
             return
 
         if not HAS_OPENPYXL:
@@ -652,20 +652,20 @@ class ReportPurchaseReturnView(tk.Frame):
             if not self.winfo_exists() or not res:
                 return
             if res.get("empty"):
-                messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
+                messagebox.showinfo("Ekspor", "Tidak ada data retur untuk dieskpor!", parent=self)
             else:
-                messagebox.showinfo("Export Sukses", f"Laporan berhasil disimpan ke:\n{res.get('filename')}", parent=self)
+                messagebox.showinfo("Ekspor Sukses", f"Laporan berhasil disimpan ke:\n{res.get('filename')}", parent=self)
 
         def _on_error(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {err}", parent=self)
+            messagebox.showerror("Ekspor Gagal", f"Gagal mengekspor Excel: {err}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_purchase_return_view:bg_3")
 
     def _export_csv(self):
         if not self.filtered_data:
-            messagebox.showinfo("Export", "Tidak ada data retur untuk diekspor!", parent=self)
+            messagebox.showinfo("Ekspor", "Tidak ada data retur untuk diekspor!", parent=self)
             return
 
         filename = filedialog.asksaveasfilename(
@@ -715,13 +715,13 @@ class ReportPurchaseReturnView(tk.Frame):
             if not self.winfo_exists():
                 return
             if not ok:
-                messagebox.showinfo("Export", "Tidak ada data retur untuk diekspor!", parent=self)
+                messagebox.showinfo("Ekspor", "Tidak ada data retur untuk diekspor!", parent=self)
                 return
-            messagebox.showinfo("Export Sukses", f"Laporan CSV berhasil disimpan ke:\n{filename}", parent=self)
+            messagebox.showinfo("Ekspor Sukses", f"Laporan CSV berhasil disimpan ke:\n{filename}", parent=self)
 
         def _on_error(err):
             if not self.winfo_exists():
                 return
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {err}", parent=self)
+            messagebox.showerror("Ekspor Gagal", f"Gagal mengekspor CSV: {err}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_purchase_return_view:bg_4")

@@ -315,7 +315,7 @@ class BatchScheduleModal(StandardModal):
         btn_all = create_btn_outline(r3_header, text="Pilih Semua", size="filter", command=self._select_all_users)
         btn_all.pack(side="right")
         btn_none = create_btn_outline(r3_header, text="Batal Semua", size="filter", command=self._unselect_all_users)
-        btn_none.pack(side="right", padx=(0, SP_4))
+        btn_none.pack(side="right", padx=(0, SP_8))
 
         # List frame user with scroll
         user_list_frame = tk.Frame(sec3_in, bg=BG_SURFACE_CARD, bd=1, relief="flat", highlightthickness=1, highlightbackground=BORDER_DEFAULT)
@@ -691,7 +691,7 @@ class CopyWeekModal(StandardModal):
 
     def _build_footer(self):
         btn_copy = create_btn_primary(self.bottom_bar, text="Salin Roster 7 Hari", command=self._do_copy, size="sm")
-        btn_copy.pack(side="right")
+        btn_copy.pack(side="right", padx=(SP_8, 0))
 
     def _do_copy(self):
         try:
@@ -835,7 +835,7 @@ class EditScheduleModal(StandardModal):
         n_wrap.pack(fill="x")
 
     def _build_footer(self):
-        create_btn_primary(self.bottom_bar, text="Simpan Perubahan", command=self._do_save, size="sm").pack(side="right")
+        create_btn_primary(self.bottom_bar, text="Simpan Perubahan", command=self._do_save, size="sm").pack(side="right", padx=(SP_8, 0))
 
     def _do_save(self):
         sch_id = self.schedule.get("id")
@@ -1023,7 +1023,7 @@ class EmployeeScheduleView(tk.Frame):
         )
         self.ent_search.bind("<Return>", lambda e: self.load_data())
 
-        pack_filter_control(r2, ds_filter_button, text="Filter", style="primary", command=self.load_data, gap=0)
+        pack_filter_control(r2, ds_filter_button, text="Tampilkan", style="secondary", command=self.load_data, gap=0)
 
         # 3. Main Card Container (Tabel & Paginator)
         main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -1435,9 +1435,9 @@ class EmployeeScheduleView(tk.Frame):
                 ])
             export_records_to_csv(file_path, headers, rows)
 
-            messagebox.showinfo("Export Berhasil", f"File CSV berhasil disimpan ke:\n{file_path}", parent=self)
+            messagebox.showinfo("Ekspor Berhasil", f"File CSV berhasil disimpan ke:\n{file_path}", parent=self)
         except Exception as e:
-            messagebox.showerror("Export Gagal", f"Terjadi kesalahan saat menulis CSV: {e}", parent=self)
+            messagebox.showerror("Ekspor Gagal", f"Terjadi kesalahan saat menulis CSV: {e}", parent=self)
 
     def _export_excel(self):
         """Ekspor data tabel jadwal saat ini ke file Excel (.xlsx)."""
@@ -1545,6 +1545,6 @@ class EmployeeScheduleView(tk.Frame):
                 ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
 
             wb.save(file_path)
-            messagebox.showinfo("Export Berhasil", f"File Excel berhasil disimpan ke:\n{file_path}", parent=self)
+            messagebox.showinfo("Ekspor Berhasil", f"File Excel berhasil disimpan ke:\n{file_path}", parent=self)
         except Exception as e:
-            messagebox.showerror("Export Gagal", f"Terjadi kesalahan saat menulis Excel: {e}", parent=self)
+            messagebox.showerror("Ekspor Gagal", f"Terjadi kesalahan saat menulis Excel: {e}", parent=self)

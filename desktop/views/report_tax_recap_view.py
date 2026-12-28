@@ -304,12 +304,12 @@ class ReportTaxRecapView(tk.Frame):
         store_wrap.pack(side="left")
 
         btn_efaktur = create_btn_secondary(
-            tb_r3, text="Export e-Faktur (CSV)", command=self._export_efaktur_modal, size="sm"
+            tb_r3, text="Ekspor e-Faktur (CSV)", command=self._export_efaktur_modal, size="sm"
         )
         btn_efaktur.pack(side="right", padx=(scale_dpi(SP_8), SP_0))
 
         btn_export_excel = create_btn_outline(
-            tb_r3, text="Export Rekap (Excel)", command=self._export_excel, size="sm"
+            tb_r3, text="Ekspor Rekap (Excel)", command=self._export_excel, size="sm"
         )
         btn_export_excel.pack(side="right")
 
