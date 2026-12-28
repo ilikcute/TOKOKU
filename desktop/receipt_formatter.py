@@ -229,7 +229,14 @@ class ReceiptFormatter:
         customer = receipt_data.get("customer_name", "Umum")
 
         if template.get("show_trx_no", True):
-            lines.append(format_receipt_line("No. Nota  :", trx_no, max_width=width))
+            trx_str = str(trx_no)
+            if 11 + len(trx_str) < width:
+                lines.append(format_receipt_line("No. Nota  :", trx_str, max_width=width))
+            elif 5 + len(trx_str) < width:
+                lines.append(format_receipt_line("Nota:", trx_str, max_width=width))
+            else:
+                lines.append(format_receipt_line("No. Nota  :", "", max_width=width))
+                lines.append(format_receipt_line(trx_str, "", max_width=width))
         if template.get("show_datetime", True):
             lines.append(format_receipt_line("Waktu     :", str(created_at), max_width=width))
         if template.get("show_cashier", True):
@@ -479,13 +486,39 @@ class ReceiptFormatter:
     @staticmethod
     def format_sale_receipt_html(receipt_data: Dict[str, Any], width: Optional[int] = None, template: Optional[Dict[str, Any]] = None) -> str:
         """Menghasilkan representasi HTML dari struk penjualan untuk pratinjau webview atau browser."""
+        import base64
         import html
-        txt = ReceiptFormatter.format_sale_receipt(receipt_data, width=width, template=template)
+        import io
+        from desktop.config import client_config
+
+        tmpl = template if template is not None else (client_config.get("active_receipt_template") or {})
+        txt = ReceiptFormatter.format_sale_receipt(receipt_data, width=width, template=tmpl)
+
+        barcode_html = ""
+        if tmpl.get("show_barcode", True):
+            trx_no = str(receipt_data.get("transaction_no") or receipt_data.get("sale_number") or "").strip()
+            if len(trx_no) >= 4:
+                pattern = re.compile(rf"\r?\n\s*\*{re.escape(trx_no)}\*\s*$", re.MULTILINE)
+                txt = pattern.sub("", txt)
+                try:
+                    from desktop.utils.barcode_generator import generate_receipt_code_image
+                    code_img, _ = generate_receipt_code_image(
+                        trx_no,
+                        barcode_type=tmpl.get("barcode_type") or "auto",
+                        max_width_px=340,
+                        height=44,
+                        show_text=True,
+                    )
+                    buf = io.BytesIO()
+                    code_img.save(buf, format="PNG")
+                    b64_code = base64.b64encode(buf.getvalue()).decode("ascii")
+                    barcode_html = f"<div class='receipt-barcode'><img src='data:image/png;base64,{b64_code}' alt='Kode Transaksi'/></div>"
+                except Exception:
+                    pass
+
         escaped_txt = html.escape(txt)
         logo_html = ""
-        tmpl = template or {}
         if tmpl.get("show_logo", True):
-            from desktop.config import client_config
             logo_uri = receipt_data.get("store_logo") or client_config.get("store_logo")
             if logo_uri:
                 raw_logo = str(logo_uri).strip()
@@ -499,13 +532,15 @@ class ReceiptFormatter:
             ".receipt-container { width: fit-content; max-width: 100%; background: #fff; padding: 16px 20px; border: 1px solid #cbd5e1; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); margin: 0 auto; }"
             ".receipt-logo { text-align: center; margin-bottom: 10px; }"
             ".receipt-logo img { max-height: 60px; max-width: 220px; display: inline-block; vertical-align: middle; }"
+            ".receipt-barcode { text-align: center; margin-top: 8px; }"
+            ".receipt-barcode img { max-width: 100%; height: auto; display: inline-block; }"
             "pre { margin: 0; font-family: monospace; font-size: 12px; line-height: 1.25; color: #000; }"
             "@media print {"
             "  body { margin: 0; padding: 0; background: #fff; display: block; }"
             "  .receipt-container { border: none; box-shadow: none; padding: 0; margin: 0 auto; width: fit-content; }"
             "}"
             "</style>"
-            f"</head><body><div class='receipt-container'>{logo_html}<pre>{escaped_txt}</pre></div></body></html>"
+            f"</head><body><div class='receipt-container'>{logo_html}<pre>{escaped_txt}</pre>{barcode_html}</div></body></html>"
         )
 
     @staticmethod

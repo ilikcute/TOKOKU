@@ -43,6 +43,9 @@ from desktop.thermal_printer import (
 from desktop.views.button_helper import create_bordered_button, create_btn_primary
 from desktop.views.modal_helper import ScrollableCardFrame, StandardModal
 
+SAMPLE_TRX_NO = "TRX-20261228112607-1-2-163-30C8"
+_BARCODE_TYPE_OPTIONS = ("QR Code (Direkomendasikan)", "Barcode Code-128 (1D)")
+
 # Default Template Settings
 DEFAULT_RECEIPT_TEMPLATES = {
     "58mm": {
@@ -64,6 +67,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "footer_2": "Barang dibeli tdk dpt ditukar/kembali",
         "footer_3": "Kritik & Saran WA: 0822-4331-1441",
         "show_barcode": True,
+        "barcode_type": "qr",
         "auto_cut": True,
         "left_margin": 0,
     },
@@ -86,6 +90,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "footer_2": "Barang yang sudah dibeli tidak dapat ditukar/dikembalikan",
         "footer_3": "Follow IG: @tokoku.id | CS: 0822-4331-1441",
         "show_barcode": True,
+        "barcode_type": "qr",
         "auto_cut": True,
         "left_margin": 0,
     },
@@ -447,10 +452,22 @@ class ReceiptTemplateDialog(StandardModal):
         chk_ft = tk.Frame(form, bg=BG_MODAL_CANVAS)
         chk_ft.pack(fill="x", pady=(SP_4, SP_0))
         ttk.Checkbutton(
-            chk_ft, text="Cetak Barcode Transaksi (Code-128)",
+            chk_ft, text="Cetak Kode Transaksi",
             variable=self.var_barcode, style="ReceiptTemplate.TCheckbutton",
-            command=self._update_preview,
-        ).pack(side="left", padx=(SP_0, SP_16))
+            command=self._on_barcode_toggle,
+        ).pack(side="left", padx=(SP_0, SP_8))
+        self.cb_barcode_type = ttk.Combobox(
+            chk_ft,
+            state="readonly",
+            font=body_font,
+            style="ReceiptTemplate.TCombobox",
+            width=25,
+            values=_BARCODE_TYPE_OPTIONS,
+        )
+        self.cb_barcode_type.current(0)
+        self.cb_barcode_type.pack(side="left", padx=(SP_0, SP_12))
+        self.cb_barcode_type.bind("<<ComboboxSelected>>", lambda _e: self._update_preview())
+        bind_readonly_combobox(self.cb_barcode_type)
         ttk.Checkbutton(
             chk_ft, text="Auto-Cut Kertas",
             variable=self.var_autocut, style="ReceiptTemplate.TCheckbutton",
@@ -498,6 +515,14 @@ class ReceiptTemplateDialog(StandardModal):
         """Hitung margin optimal untuk centering di roll 80mm atau 58mm."""
         self.var_left_margin.set(0)
 
+    def _sync_barcode_type_state(self):
+        self.cb_barcode_type.configure(state="readonly" if self.var_barcode.get() else "disabled")
+        clear_combobox_selection(self.cb_barcode_type)
+
+    def _on_barcode_toggle(self):
+        self._sync_barcode_type_state()
+        self._update_preview()
+
     def _load_template_into_form(self, t):
         is_80mm = t.get("paper_size") == "80mm"
         col_w = int(t.get("col_width") or (48 if is_80mm else 32))
@@ -537,6 +562,9 @@ class ReceiptTemplateDialog(StandardModal):
         self.ent_footer_3.insert(0, t.get("footer_3", "Follow IG: @tokoku.id | CS: 0822-4331-1441"))
 
         self.var_barcode.set(t.get("show_barcode", True))
+        b_type = (t.get("barcode_type") or "qr").strip().lower()
+        self.cb_barcode_type.current(1 if b_type == "code128" else 0)
+        self._sync_barcode_type_state()
         self.var_autocut.set(t.get("auto_cut", True))
         self.var_left_margin.set(t.get("left_margin", 0))
 
@@ -573,7 +601,7 @@ class ReceiptTemplateDialog(StandardModal):
             "store_address": form_data.get("header_address"),
             "store_phone": form_data.get("header_phone"),
             "store_npwp": form_data.get("header_npwp"),
-            "sale_number": "TRX-TEST-001",
+            "sale_number": SAMPLE_TRX_NO,
             "created_at": f"{format_date_id(now_dt)} {now_dt.strftime('%H.%M')} WIB",
             "cashier_name": cashier_name,
             "customer_name": "Umum",
@@ -600,7 +628,7 @@ class ReceiptTemplateDialog(StandardModal):
         receipt_text = self._generate_receipt_text_from_form()
 
         if self.var_barcode.get():
-            pattern = re.compile(r"\r?\n\s*\*TRX-TEST-001\*\s*$", re.MULTILINE)
+            pattern = re.compile(rf"\r?\n\s*\*{re.escape(SAMPLE_TRX_NO)}\*\s*$", re.MULTILINE)
             receipt_text = pattern.sub("", receipt_text)
 
         self.txt_preview.configure(
@@ -635,10 +663,11 @@ class ReceiptTemplateDialog(StandardModal):
 
         if self.var_barcode.get():
             try:
-                from desktop.utils.barcode_generator import Code128Generator
-                barcode_pil = Code128Generator.generate_image(
-                    "TRX-TEST-001",
-                    module_width=1,
+                from desktop.utils.barcode_generator import generate_receipt_code_image
+                barcode_pil, _ = generate_receipt_code_image(
+                    SAMPLE_TRX_NO,
+                    barcode_type=form_data["barcode_type"],
+                    max_width_px=260 if form_data["paper_size"] == "80mm" else 200,
                     height=42,
                     show_text=True,
                     bg_color=BG_SURFACE_CARD,
@@ -651,7 +680,7 @@ class ReceiptTemplateDialog(StandardModal):
                 self.txt_preview.insert("end", "\n")
                 self.txt_preview.tag_add("center", bc_start, "end")
             except Exception:
-                self.txt_preview.insert("end", "\n*TRX-TEST-001*\n", "center")
+                self.txt_preview.insert("end", f"\n*{SAMPLE_TRX_NO}*\n", "center")
 
         if self.var_autocut.get():
             self.txt_preview.insert("end", "\n" + "." * (col_w + margin_kiri) + " [GUNTING NOTA]\n")
@@ -701,6 +730,7 @@ class ReceiptTemplateDialog(StandardModal):
             "footer_2": _clean(self.ent_footer_2.get()),
             "footer_3": _clean(self.ent_footer_3.get()),
             "show_barcode": self.var_barcode.get(),
+            "barcode_type": "code128" if "Code-128" in self.cb_barcode_type.get() else "qr",
             "auto_cut": self.var_autocut.get(),
             "left_margin": val_margin,
         }
@@ -760,7 +790,7 @@ class ReceiptTemplateDialog(StandardModal):
             f"Pengaturan tampilan nota [{size_key}] berhasil disimpan!\n\n"
             f"• Format Kertas: {size_key} ({form_data['col_width']} Kolom Karakter)\n"
             f"• Spasi Margin Kiri: {form_data['left_margin']} Spasi\n"
-            f"• Barcode Transaksi: {'Code-128 Standar (Scannable)' if form_data['show_barcode'] else 'Nonaktif'}\n"
+            f"• Kode Transaksi: {('Code-128 Standar (Scannable)' if form_data['barcode_type'] == 'code128' else 'QR Code (Scannable)') if form_data['show_barcode'] else 'Nonaktif'}\n"
             f"• Printer Aktif: {client_config.get('printer_name', 'Default Windows')}\n"
             f"• Nama Toko: {form_data['store_name']}\n\n"
             "Struk transaksi kasir POS selanjutnya akan otomatis dicetak menggunakan template ini.",
@@ -795,6 +825,8 @@ class ReceiptTemplateDialog(StandardModal):
                 auto_cut=form_data.get("auto_cut", True),
                 print_barcode=form_data.get("show_barcode", True),
                 paper_size=form_data.get("paper_size", "80mm"),
+                barcode_type=form_data.get("barcode_type", "qr"),
+                transaction_no=SAMPLE_TRX_NO,
             )
 
         def _reset_test_btn():

@@ -37,7 +37,12 @@ from desktop.styles import (
     COLOR_YELLOW_HOVER,
     FONT_LARGE_TOTAL,
     FONT_NAME,
+    FONT_SIZE_BODY,
+    FONT_SIZE_H3,
     FONT_SMALL,
+    MODAL_MAX_HEIGHT_RATIO,
+    _get_monitor_for_window,
+    font_px,
     POSNET_GREEN,
     POSNET_NAVY,
     POSNET_NAVY_DARK,
@@ -357,7 +362,7 @@ class ProductSearchModal(StandardModal):
 
 class ChangeReturnModal(StandardModal):
     """
-    Modal Khusus Uang Kembalian Kasir (Font Besar & Tebal Hitam).
+    Modal Khusus Uang Kembalian Kasir (Font Besar & Tebal).
     Mempermudah kasir dalam mengambil uang di laci kasir agar perhitungan
     tidak terjadi selisih dan transaksi selesai dengan cepat.
     """
@@ -370,46 +375,73 @@ class ChangeReturnModal(StandardModal):
         super().__init__(
             parent,
             title="Informasi Uang Kembalian Pelanggan",
-            width=700,
-            height=520,
+            width=520,
+            height=340,
+            min_height=260,
             resizable=False,
+            scrollable=False,
             on_close=on_close,
         )
 
         self._build_ui()
         self._bind_keys()
+        self._fit_dialog_geometry()
+        self.after_idle(self._fit_dialog_geometry)
+
+    def _fit_dialog_geometry(self):
+        try:
+            if not self.winfo_exists():
+                return
+            self.update_idletasks()
+            mon_target = self.parent if (self.parent and hasattr(self.parent, "winfo_exists") and self.parent.winfo_exists()) else self
+            _mx, _my, _sw, sh = _get_monitor_for_window(mon_target)
+            tk_sh = int(self.winfo_screenheight())
+            if tk_sh > 0:
+                sh = min(sh, tk_sh)
+            max_h = max(scale_dpi(280), int(sh * MODAL_MAX_HEIGHT_RATIO))
+            req_h = (
+                self.card_container.winfo_reqheight()
+                + self.bottom_bar.winfo_reqheight()
+                + scale_dpi(SP_24 + SP_8)
+            )
+            target_h = min(max(scale_dpi(260), req_h), max_h)
+            self.modal_height = target_h
+            self.geometry(f"{self.modal_width}x{target_h}")
+            center_window(self, self.modal_width, target_h, self.parent)
+        except Exception:
+            pass
 
     def _build_ui(self):
         # 1. Ringkasan Finansial Transaksi
-        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=16, pady=12)
+        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS)
         body.pack(fill="both", expand=True)
 
+        row_font = font_px(FONT_SIZE_H3)
+        row_bold = font_px(FONT_SIZE_H3, "bold")
+
         r1 = tk.Frame(body, bg=BG_MODAL_CANVAS)
-        r1.pack(fill="x", pady=0)
-        tk.Label(r1, text="Total Tagihan Belanja:", font=FONT_SECTION, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS).pack(side="left")
-        tk.Label(r1, text=format_rupiah(self.grand_total), font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="right")
+        r1.pack(fill="x", pady=(0, scale_dpi(4)))
+        tk.Label(r1, text="Total Tagihan Belanja", font=row_font, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS).pack(side="left")
+        tk.Label(r1, text=format_rupiah(self.grand_total), font=row_bold, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="right")
 
         r2 = tk.Frame(body, bg=BG_MODAL_CANVAS)
-        r2.pack(fill="x", pady=0)
-        tk.Label(r2, text="Uang Tunai Diterima:", font=FONT_SECTION, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS).pack(side="left")
-        tk.Label(r2, text=format_rupiah(self.cash_paid), font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="right")
+        r2.pack(fill="x", pady=(0, scale_dpi(12)))
+        tk.Label(r2, text="Uang Tunai Diterima", font=row_font, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS).pack(side="left")
+        tk.Label(r2, text=format_rupiah(self.cash_paid), font=row_bold, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="right")
 
-        sep = tk.Frame(body, height=1, bg=BORDER_DEFAULT)
-        sep.pack(fill="x", pady=8)
-
-        # 2. Kotak Kembalian Utama (font besar negatif piksel & bold)
+        # 2. Panel Kembalian Utama (1 lapis tanpa kotak abu-abu bersarang)
         box_center = tk.Frame(
             body, bg=BG_INPUT_MUTED, bd=0, relief="flat",
-            highlightthickness=1, highlightbackground=BORDER_DEFAULT
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT,
+            padx=scale_dpi(16), pady=scale_dpi(16),
         )
-        box_center.pack(fill="both", expand=True, pady=(4, 4))
+        box_center.pack(fill="x")
 
         tk.Label(
             box_center, text="Uang Kembalian yang Harus Diambil dari Laci",
-            font=FONT_SUB_SECTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED
-        ).pack(pady=(12, 4))
+            font=font_px(FONT_SIZE_BODY), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED
+        ).pack(pady=(0, scale_dpi(4)))
 
-        # Angka Kembalian Besar & Tebal (TEXT_PRIMARY)
         change_str = format_rupiah(self.change_amount) if self.change_amount > 0 else "Rp 0 (Uang Pas)"
         if len(change_str) > 16:
             font_size = 28
@@ -418,29 +450,27 @@ class ChangeReturnModal(StandardModal):
         elif len(change_str) >= 10:
             font_size = 36
         else:
-            font_size = 46
+            font_size = 44
 
         self.lbl_big_change = tk.Label(
             box_center, text=change_str,
-            font=(FONT_NAME, -font_size, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
+            font=font_px(font_size, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
         )
-        self.lbl_big_change.pack(pady=(4, 8), fill="x", padx=12)
+        self.lbl_big_change.pack(fill="x", pady=(scale_dpi(4), scale_dpi(8)))
 
-        # Saran Pecahan Uang di Laci
         breakdown_text = self._get_cash_breakdown(int(self.change_amount))
         if breakdown_text:
-            saran_box = tk.Frame(box_center, bg=BG_STATUS_BAR, padx=12, pady=4, relief="flat")
-            saran_box.pack(fill="x", padx=16, pady=(0, 12))
             tk.Label(
-                saran_box, text=f"Saran Lembar di Laci: {breakdown_text}",
-                font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_STATUS_BAR
-            ).pack()
+                box_center, text=f"Saran Lembar di Laci: {breakdown_text}",
+                font=font_px(FONT_SIZE_BODY), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED,
+                wraplength=scale_dpi(420), justify="center"
+            ).pack(fill="x")
 
-        # 3. Tombol Aksi Bawah Penuh pada bottom_bar StandardModal
-        self.btn_cancel.pack_forget()
+        # 3. Hapus tombol Batal beserta wrapper-nya agar tombol utama penuh tanpa kotak abu-abu
+        self.btn_cancel.destroy()
         btn_finish = create_btn_primary(
             self.bottom_bar, text="Transaksi Baru [Enter / Spasi / Esc]",
-            command=self._close_modal, size="lg"
+            command=self._close_modal, size="md"
         )
         btn_finish.pack(fill="x")
 

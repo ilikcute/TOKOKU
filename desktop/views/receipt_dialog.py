@@ -58,16 +58,17 @@ class ReceiptDialog(StandardModal):
         self.bind("<Return>", lambda _e: self._do_print())
         self.after_idle(lambda: self.winfo_exists() and self.btn_print.focus_set())
 
-        # Detect transaction number for barcode generation & clean duplicate text
+        # Detect transaction number for barcode/QR generation & clean duplicate text
+        active_tmpl = client_config.get("active_receipt_template") or {}
+        show_barcode = active_tmpl.get("show_barcode", True)
+        barcode_type = active_tmpl.get("barcode_type") or "auto"
         display_content = text_content
-        trx_match = re.search(r"(?:No\.?\s*(?:Trx|Nota|Struk)\s*[:=]\s*|\*)([A-Za-z0-9\-_]+)(?:\*|$)", text_content, re.IGNORECASE)
-        trx_code = None
-        if trx_match:
-            trx_code = trx_match.group(1).strip()
-            if len(trx_code) >= 4:
-                # Hapus baris *TRX...* dari teks agar tidak dobel karena barcode image sudah menyertakan teksnya
-                pattern = re.compile(rf"\r?\n\s*\*{re.escape(trx_code)}\*\s*$", re.MULTILINE)
-                display_content = pattern.sub("", text_content)
+        from desktop.thermal_printer import _extract_receipt_trx_no
+        trx_code = _extract_receipt_trx_no(text_content, self.transaction_no) if show_barcode else None
+        if show_barcode and trx_code and len(trx_code) >= 4:
+            # Hapus baris *TRX...* dari teks agar tidak dobel karena gambar kode sudah menyertakan teksnya
+            pattern = re.compile(rf"\r?\n\s*\*{re.escape(trx_code)}\*\s*$", re.MULTILINE)
+            display_content = pattern.sub("", text_content)
 
         lines = [l for l in display_content.splitlines() if l.strip()]
         max_line_len = max((len(l) for l in lines), default=40)
@@ -99,7 +100,6 @@ class ReceiptDialog(StandardModal):
         text_widget.insert("1.0", display_content)
 
         # Sisipkan Logo Toko di bagian paling atas struk jika aktif & tersedia (Rata Tengah Simetris)
-        active_tmpl = client_config.get("active_receipt_template") or {}
         show_logo = active_tmpl.get("show_logo", True)
         logo_data = client_config.get("store_logo")
         if show_logo and logo_data:
@@ -125,11 +125,16 @@ class ReceiptDialog(StandardModal):
             except Exception:
                 pass
 
-        if trx_code and len(trx_code) >= 4:
+        if show_barcode and trx_code and len(trx_code) >= 4:
             try:
-                from desktop.utils.barcode_generator import Code128Generator
-                barcode_pil = Code128Generator.generate_image(
-                    trx_code, module_width=1, height=42, show_text=True, bg_color=BG_MODAL_CARD
+                from desktop.utils.barcode_generator import generate_receipt_code_image
+                barcode_pil, _ = generate_receipt_code_image(
+                    trx_code,
+                    barcode_type=barcode_type,
+                    max_width_px=300,
+                    height=42,
+                    show_text=True,
+                    bg_color=BG_MODAL_CARD,
                 )
                 self._barcode_photo = ImageTk.PhotoImage(barcode_pil)
                 text_widget.insert("end", "\n")

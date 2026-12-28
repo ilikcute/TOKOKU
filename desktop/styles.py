@@ -1057,7 +1057,8 @@ def center_window(window, width, height, parent=None):
     except Exception:
         pass
     try:
-        _mon_x, _mon_y, sw, sh = _get_monitor_for_window(window)
+        mon_target = parent if (parent and hasattr(parent, "winfo_exists") and parent.winfo_exists()) else window
+        _mon_x, _mon_y, sw, sh = _get_monitor_for_window(mon_target)
         max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
         max_safe_h = max(scale_dpi(360), sh - scale_dpi(90))
         width = min(width, max_safe_w)
@@ -1075,30 +1076,40 @@ def center_window(window, width, height, parent=None):
         try:
             if parent.winfo_exists() and parent.winfo_viewable():
                 top = parent.winfo_toplevel() if hasattr(parent, "winfo_toplevel") else parent
+                is_fullscreen = False
+                try:
+                    is_fullscreen = bool(top.attributes("-fullscreen"))
+                except Exception:
+                    pass
                 target = None
-                for attr in ("home_canvas", "content_container", "view_stack", "body_frame"):
-                    candidate = getattr(parent, attr, getattr(top, attr, None))
-                    if candidate and hasattr(candidate, "winfo_exists") and hasattr(candidate, "winfo_viewable"):
-                        try:
-                            if candidate.winfo_exists() and candidate.winfo_viewable():
-                                candidate.update_idletasks()
-                                cw = candidate.winfo_width()
-                                ch = candidate.winfo_height()
-                                if isinstance(cw, (int, float)) and isinstance(ch, (int, float)):
-                                    if cw > 100 and ch > 100:
-                                        target = candidate
-                                        break
-                        except Exception:
-                            pass
+                if is_fullscreen:
+                    x = max(_mon_x, int(_mon_x + (sw - width) // 2))
+                    y = max(_mon_y, int(_mon_y + (sh - height) // 2))
+                    positioned = True
+                else:
+                    for attr in ("home_canvas", "content_container", "view_stack", "body_frame"):
+                        candidate = getattr(parent, attr, getattr(top, attr, None))
+                        if candidate and hasattr(candidate, "winfo_exists") and hasattr(candidate, "winfo_viewable"):
+                            try:
+                                if candidate.winfo_exists() and candidate.winfo_viewable():
+                                    candidate.update_idletasks()
+                                    cw = candidate.winfo_width()
+                                    ch = candidate.winfo_height()
+                                    if isinstance(cw, (int, float)) and isinstance(ch, (int, float)):
+                                        if cw > 100 and ch > 100:
+                                            target = candidate
+                                            break
+                            except Exception:
+                                pass
 
-                if target:
+                if not positioned and target:
                     rx = target.winfo_rootx()
                     ry = target.winfo_rooty()
                     rw = target.winfo_width()
                     rh = target.winfo_height()
                     if all(isinstance(v, (int, float)) for v in (rx, ry, rw, rh)):
-                        x = max(0, int(rx + (rw - width) // 2))
-                        y = max(0, int(ry + (rh - height) // 2))
+                        x = max(_mon_x, int(rx + (rw - width) // 2))
+                        y = max(_mon_y, int(ry + (rh - height) // 2))
                         positioned = True
 
                 if not positioned:
@@ -1111,8 +1122,8 @@ def center_window(window, width, height, parent=None):
                         header_offset = scale_dpi(75) if (hasattr(top, "header") or hasattr(parent, "header")) else 0
                         cw = max(100, pw - sidebar_offset)
                         ch = max(100, ph - header_offset)
-                        x = max(0, int(px + sidebar_offset + (cw - width) // 2))
-                        y = max(0, int(py + header_offset + (ch - height) // 2))
+                        x = max(_mon_x, int(px + sidebar_offset + (cw - width) // 2))
+                        y = max(_mon_y, int(py + header_offset + (ch - height) // 2))
                         positioned = True
         except Exception:
             positioned = False

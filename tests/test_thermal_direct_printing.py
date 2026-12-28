@@ -796,7 +796,7 @@ def test_receipt_template_dialog_ui_ux_matrix_1366_1920_dpi_100_125(monkeypatch,
                 assert str(expected_px) in str(ent.cget("font"))
                 assert (ent.winfo_rootx() - ent._border_wrap.winfo_rootx()) >= min_pad
                 assert str(ent._border_wrap.cget("highlightbackground")).lower() == styles.BORDER_CONTROL.lower()
-            for cb in (dlg.cb_paper_size, dlg.cb_printer_name):
+            for cb in (dlg.cb_paper_size, dlg.cb_printer_name, dlg.cb_barcode_type):
                 assert str(cb.cget("state")) == "readonly"
                 assert cb.selection_present() is False
             chk_bg = ttk.Style(dlg).lookup("ReceiptTemplate.TCheckbutton", "background")
@@ -815,6 +815,99 @@ def test_receipt_template_dialog_ui_ux_matrix_1366_1920_dpi_100_125(monkeypatch,
     finally:
         root.report_callback_exception = orig_hook
         root.tk.call("tk", "scaling", orig_scaling)
+
+
+def test_long_production_transaction_no_prints_qr_or_fitted_code128_without_overflow():
+    import copy
+    from desktop.config import client_config
+    from desktop.receipt_formatter import ReceiptFormatter
+    from desktop.thermal_printer import _extract_receipt_trx_no, render_receipt_to_image
+
+    long_trx = "TRX-20261228112607-1-2-163-30C8"
+    assert len(long_trx) == 31
+
+    sample = {
+        "store_name": "SURYA MAJU",
+        "sale_number": long_trx,
+        "cashier_name": "KASIR",
+        "customer_name": "Umum",
+        "items": [{"name": "Produk Uji", "barcode": "8991", "qty": 1, "sell_price": 10000, "subtotal": 10000}],
+        "subtotal": 10000,
+        "grand_total": 10000,
+        "pay_amount": 10000,
+        "change_amount": 0,
+    }
+
+    # Format 42 kolom dan 32 kolom tetap mempertahankan tanda ':' dan nomor utuh
+    txt_42 = ReceiptFormatter.format_sale_receipt(sample, width=42, template={"col_width": 42, "show_barcode": True})
+    assert "Nota:" in txt_42 and long_trx in txt_42
+    assert _extract_receipt_trx_no(txt_42, None) == long_trx
+
+    txt_32 = ReceiptFormatter.format_sale_receipt(sample, width=32, template={"col_width": 32, "show_barcode": True})
+    assert "No. Nota  :" in txt_32 and long_trx in txt_32
+    assert _extract_receipt_trx_no(txt_32, None) == long_trx
+
+    def _raster_width_bytes(raw: bytes) -> int:
+        marker = b"\x1d\x76\x30\x00"
+        idx = raw.index(marker)
+        return raw[idx + 4] + raw[idx + 5] * 256
+
+    orig_cfg = copy.deepcopy(client_config)
+    try:
+        client_config["active_receipt_template"] = {"paper_size": "80mm", "col_width": 42, "show_barcode": True}
+        client_config["store_logo"] = None
+
+        with patch("desktop.thermal_printer.send_raw_to_printer", return_value=(True, "OK")) as mock_send, \
+             patch("desktop.thermal_printer.get_installed_windows_printers", return_value=["EPSON TM-T82III Receipt6"]), \
+             patch("desktop.thermal_printer.get_default_windows_printer", return_value="EPSON TM-T82III Receipt6"):
+
+            # 1. Config lama (auto): nomor panjang 31 karakter -> QR raster <= 512 dots (64 byte)
+            ok, _ = print_receipt_silent(txt_42, printer_name="EPSON TM-T82III Receipt6", paper_size="80mm", barcode_type="auto")
+            assert ok is True
+            raw_auto = mock_send.call_args[0][1]
+            assert b"\x1d\x76\x30\x00" in raw_auto
+            assert _raster_width_bytes(raw_auto) <= 512 // 8
+            assert raw_auto.count(f"*{long_trx}*".encode()) == 1
+
+            # 2. Mode eksplisit qr
+            mock_send.reset_mock()
+            ok, _ = print_receipt_silent(txt_42, printer_name="EPSON TM-T82III Receipt6", paper_size="80mm", barcode_type="qr")
+            assert ok is True
+            raw_qr = mock_send.call_args[0][1]
+            assert b"\x1d\x76\x30\x00" in raw_qr
+            assert _raster_width_bytes(raw_qr) <= 512 // 8
+
+            # 3. Mode eksplisit code128 di 80mm/42-col -> module_width=1 (bukan 3)
+            mock_send.reset_mock()
+            ok, _ = print_receipt_silent(txt_42, printer_name="EPSON TM-T82III Receipt6", paper_size="80mm", barcode_type="code128")
+            assert ok is True
+            raw_c128 = mock_send.call_args[0][1]
+            assert b"\x1d\x6b\x49" in raw_c128
+            assert b"\x1d\x77\x01" in raw_c128
+            assert b"\x1d\x77\x03" not in raw_c128
+
+            # 4. Mode eksplisit code128 di 58mm (384 dots) -> fallback otomatis ke QR raster <= 48 byte
+            mock_send.reset_mock()
+            ok, _ = print_receipt_silent(txt_32, printer_name="EPSON TM-T82III Receipt6", paper_size="58mm", barcode_type="code128")
+            assert ok is True
+            raw_58 = mock_send.call_args[0][1]
+            assert b"\x1d\x76\x30\x00" in raw_58
+            assert _raster_width_bytes(raw_58) <= 384 // 8
+
+        # 5. Jalur GDI dengan transaction_no=None tetap menyisipkan gambar kode tanpa terpotong
+        img_no_code = render_receipt_to_image(txt_42, is_80=True, print_logo=False, print_barcode=False, transaction_no=None)
+        img_with_code = render_receipt_to_image(txt_42, is_80=True, print_logo=False, print_barcode=True, transaction_no=None)
+        assert img_no_code is not None and img_with_code is not None
+        assert img_with_code.height > img_no_code.height
+
+        # 6. HTML struk menyisipkan gambar kode base64 dan menghapus duplikat *long_trx* di <pre>
+        html_out = ReceiptFormatter.format_sale_receipt_html(sample, template={"col_width": 42, "show_barcode": True, "barcode_type": "qr"})
+        assert "receipt-barcode" in html_out
+        assert "data:image/png;base64," in html_out
+        assert f"*{long_trx}*" not in html_out
+    finally:
+        client_config.clear()
+        client_config.update(orig_cfg)
 
 
 if __name__ == "__main__":

@@ -145,14 +145,40 @@ class Code128Generator:
         return img
 
     @classmethod
-    def generate_escpos_bytes(cls, text: str, height: int = 50, width: Optional[int] = None) -> bytes:
+    def fit_module_width(
+        cls,
+        text: str,
+        max_width_dots: int,
+        max_module_width: int = 2,
+        quiet_zone_modules: int = 10,
+    ) -> int:
+        """Kembalikan lebar module Code-128 terbesar (1..6) yang muat di max_width_dots, atau 0 jika overflow."""
+        clean_text = str(text or "").strip()
+        if not clean_text or max_width_dots <= 0:
+            return 0
+        total_modules = (len(clean_text) * 11) + 35
+        start_w = min(6, max(1, int(max_module_width)))
+        for w in range(start_w, 0, -1):
+            if (total_modules + 2 * quiet_zone_modules) * w <= max_width_dots:
+                return w
+        return 0
+
+    @classmethod
+    def generate_escpos_bytes(
+        cls,
+        text: str,
+        height: int = 50,
+        width: Optional[int] = None,
+        max_width_dots: Optional[int] = None,
+    ) -> bytes:
         """
         Menghasilkan byte sequence ESC/POS hardware untuk dikirim ke printer thermal fisik.
         Menggunakan perintah GS k (Code 128).
         
         Parameter:
         - height: Tinggi barcode dalam dots (40-50 untuk 58mm, 50-60 untuk 80mm)
-        - width: Lebar module (2 untuk 58mm, 3 untuk 80mm)
+        - width: Lebar module (1-6). Jika max_width_dots diisi, lebar dibatasi agar tidak overflow.
+        - max_width_dots: Batas lebar area cetak printer dalam dots (mis. 384/512/576).
         """
         if not text or not str(text).strip():
             raise ValueError("Teks barcode tidak boleh kosong!")
@@ -164,9 +190,16 @@ class Code128Generator:
                     f"tidak didukung oleh Code 128 (hanya mendukung karakter ASCII 32-126)!"
                 )
         data_bytes = clean_text.encode("ascii")
-        
-        # Default width jika tidak diberikan
-        if width is None:
+
+        if max_width_dots is not None:
+            cap_w = max(1, min(6, width)) if width is not None else 2
+            fit_w = cls.fit_module_width(clean_text, max_width_dots, max_module_width=cap_w)
+            if fit_w == 0:
+                raise ValueError(
+                    f"Barcode Code-128 untuk '{clean_text}' melebihi area cetak {max_width_dots} dots"
+                )
+            width = fit_w
+        elif width is None:
             # Auto-detect berdasarkan panjang teks
             total_modules = (len(clean_text) * 11) + 35
             if total_modules * 2 > 380:  # 58mm = ~384 dots
@@ -195,6 +228,132 @@ class Code128Generator:
         cmds.extend(b"\x1d\x6b\x49" + bytes([len(code128_payload)]) + code128_payload)
         
         return bytes(cmds)
+
+
+def generate_qr_image(
+    text: str,
+    target_size_px: int = 180,
+    border: int = 2,
+    show_text: bool = False,
+    bg_color: str = PRINT_PAPER_WHITE,
+    fg_color: str = PRINT_INK_BLACK,
+) -> "Image.Image":
+    """Menghasilkan PIL Image QR Code tajam (box_size integer) dengan teks opsional di bawahnya."""
+    import qrcode
+
+    clean_text = str(text or "").strip()
+    if not clean_text:
+        raise ValueError("Teks QR Code tidak boleh kosong!")
+
+    probe = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=1,
+        border=border,
+    )
+    probe.add_data(clean_text)
+    probe.make(fit=True)
+
+    modules = probe.modules_count + (2 * border)
+    box_size = max(2, min(8, target_size_px // max(1, modules)))
+
+    qr = qrcode.QRCode(
+        version=probe.version,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=box_size,
+        border=border,
+    )
+    qr.add_data(clean_text)
+    qr.make(fit=True)
+    qr_img = qr.make_image(fill_color=fg_color, back_color=bg_color).convert("RGB")
+
+    if not show_text:
+        return qr_img
+
+    text_str = f"*{clean_text}*"
+    font = ImageFont.load_default()
+    tmp_draw = ImageDraw.Draw(qr_img)
+    try:
+        bbox = tmp_draw.textbbox((0, 0), text_str, font=font)
+        text_w = bbox[2] - bbox[0]
+        text_h = bbox[3] - bbox[1]
+    except Exception:
+        text_w = len(text_str) * 6
+        text_h = 11
+
+    canvas_w = max(qr_img.width, text_w + 12)
+    canvas_h = qr_img.height + text_h + 10
+    canvas = Image.new("RGB", (canvas_w, canvas_h), bg_color)
+    canvas.paste(qr_img, ((canvas_w - qr_img.width) // 2, 0))
+    draw = ImageDraw.Draw(canvas)
+    draw.text(((canvas_w - text_w) // 2, qr_img.height + 2), text_str, fill=fg_color, font=font)
+    return canvas
+
+
+def generate_receipt_code_image(
+    text: str,
+    barcode_type: str = "auto",
+    max_width_px: int = 360,
+    height: int = 48,
+    show_text: bool = True,
+    bg_color: str = PRINT_PAPER_WHITE,
+    fg_color: str = PRINT_INK_BLACK,
+) -> Tuple["Image.Image", str]:
+    """Menghasilkan gambar kode ekor struk (QR atau Code-128) yang selalu muat di max_width_px."""
+    clean_text = str(text or "").strip()
+    bt = (barcode_type or "auto").strip().lower()
+
+    def _try_qr() -> Optional["Image.Image"]:
+        try:
+            return generate_qr_image(
+                clean_text,
+                target_size_px=min(max_width_px, 200),
+                border=2,
+                show_text=show_text,
+                bg_color=bg_color,
+                fg_color=fg_color,
+            )
+        except Exception:
+            return None
+
+    def _render_c128(fit_w: int, qz_cap: int = 15) -> "Image.Image":
+        raw_w = ((len(clean_text) * 11) + 35) * fit_w
+        qz = max(4, min(qz_cap, (max_width_px - raw_w) // 2))
+        return Code128Generator.generate_image(
+            clean_text,
+            module_width=fit_w,
+            height=height,
+            quiet_zone=qz,
+            show_text=show_text,
+            bg_color=bg_color,
+            fg_color=fg_color,
+        )
+
+    if bt == "qr":
+        qr_img = _try_qr()
+        if qr_img is not None:
+            return qr_img, "qr"
+        fit = Code128Generator.fit_module_width(clean_text, max_width_px, max_module_width=2, quiet_zone_modules=8)
+        return _render_c128(max(1, fit)), "code128"
+
+    if bt == "auto":
+        fit = Code128Generator.fit_module_width(clean_text, max_width_px, max_module_width=2, quiet_zone_modules=10)
+        if fit >= 2:
+            return _render_c128(fit), "code128"
+        qr_img = _try_qr()
+        if qr_img is not None:
+            return qr_img, "qr"
+        return _render_c128(max(1, fit)), "code128"
+
+    # Mode eksplisit code128
+    fit = Code128Generator.fit_module_width(clean_text, max_width_px, max_module_width=2, quiet_zone_modules=8)
+    if fit >= 1:
+        return _render_c128(fit), "code128"
+    qr_img = _try_qr()
+    if qr_img is not None:
+        return qr_img, "qr"
+    return _render_c128(1, qz_cap=4), "code128"
+
 
 # Global helper function
 def create_barcode_image(text: str, module_width: int = 2, height: int = 48) -> "Image.Image":

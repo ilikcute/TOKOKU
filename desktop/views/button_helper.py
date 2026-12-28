@@ -751,6 +751,7 @@ def create_bordered_button(
 
     wrap.destroy = _wrapped_wrap_destroy
     btn.destroy = _wrapped_btn_destroy
+    btn.pack_forget = wrap.pack_forget
 
     _sync_border()
     return wrap, btn

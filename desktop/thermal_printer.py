@@ -389,30 +389,60 @@ def generate_escpos_raster_image(
         return b""
 
 
+def _resolve_receipt_paper_dots(is_80: bool, active_tmpl: Optional[dict] = None) -> int:
+    """Batas lebar dot kertas thermal ESC/POS (58mm=384, 80mm/42-col=512, 80mm/48-col=576)."""
+    if not is_80:
+        return 384
+    try:
+        col_w = int((active_tmpl or {}).get("col_width") or 48)
+    except Exception:
+        col_w = 48
+    return 512 if col_w <= 42 else 576
+
+
+def _extract_receipt_trx_no(text: str, transaction_no: Optional[str] = None) -> Optional[str]:
+    """Ekstraksi nomor transaksi aman untuk ekor struk dari parameter eksplisit atau teks nota."""
+    if transaction_no:
+        cleaned = clean_escpos_text(transaction_no)
+        if cleaned:
+            return cleaned
+    src = text or ""
+    m_trx = re.search(
+        r"(?:No\.\s*)?(?:Nota|Trx|Struk)\s*:[ \t]*(?:\r?\n)?[ \t]*([A-Za-z0-9\-_]+)",
+        src,
+        re.IGNORECASE,
+    )
+    if m_trx:
+        return m_trx.group(1).strip()
+    for line in reversed(src.splitlines()):
+        m = re.match(r"^\*([A-Za-z0-9\-_]+)\*$", line.strip())
+        if m:
+            return m.group(1).strip()
+    return None
+
+
 def render_receipt_to_image(
     receipt_text: str,
     is_80: bool = False,
     print_logo: bool = True,
     print_barcode: bool = True,
-    transaction_no: Optional[str] = None
+    transaction_no: Optional[str] = None,
+    barcode_type: Optional[str] = None,
 ) -> Optional["Image.Image"]:
     """
-    Merender teks struk, logo toko simetris, dan barcode menjadi PIL Image
+    Merender teks struk, logo toko simetris, dan barcode/QR menjadi PIL Image
     untuk dicetak ke printer Inkjet/Standar via Windows GDI Spooler.
     """
     if not receipt_text or Image is None or ImageDraw is None:
         return None
     try:
-        from desktop.utils.barcode_generator import Code128Generator
+        from desktop.utils.barcode_generator import generate_receipt_code_image
         
         # Ekstraksi nomor transaksi jika barcode aktif
-        trx_no = transaction_no.strip() if transaction_no else None
+        trx_no = None
         clean_text = receipt_text
         if print_barcode:
-            if not trx_no:
-                m_trx = re.search(r'No\.\s*(?:Nota|Trx)\s*:\s*([A-Za-z0-9\-_]+)', clean_text)
-                if m_trx:
-                    trx_no = m_trx.group(1).strip()
+            trx_no = _extract_receipt_trx_no(clean_text, transaction_no)
             if trx_no:
                 pattern = re.compile(rf"\r?\n\s*\*{re.escape(trx_no)}\*\s*$", re.MULTILINE)
                 clean_text = pattern.sub("", clean_text)
@@ -460,13 +490,19 @@ def render_receipt_to_image(
             except Exception as e:
                 logger.warning(f"[render_receipt_to_image] Logo load error: {e}")
 
-        # Siapkan barcode jika ada
+        # Siapkan barcode/QR jika ada
         bc_img = None
         bc_h = 0
         if print_barcode and trx_no and len(trx_no) >= 4:
             try:
-                bc_pil = Code128Generator.generate_image(
-                    trx_no, module_width=2, height=48, show_text=True, bg_color="#ffffff"
+                eff_bt = barcode_type or (client_config.get("active_receipt_template") or {}).get("barcode_type") or "auto"
+                bc_pil, _ = generate_receipt_code_image(
+                    trx_no,
+                    barcode_type=eff_bt,
+                    max_width_px=max(160, img_w - padding_x * 2),
+                    height=48,
+                    show_text=True,
+                    bg_color="#ffffff",
                 )
                 bc_img = bc_pil
                 bc_h = bc_img.height + 16
@@ -489,9 +525,9 @@ def render_receipt_to_image(
             draw.text((padding_x, curr_y), line, fill=(0, 0, 0), font=font)
             curr_y += line_h
 
-        # Paste Barcode Tepat di Tengah (Simetris)
+        # Paste Barcode/QR Tepat di Tengah (Simetris, tidak keluar kanvas)
         if bc_img:
-            bc_x = (img_w - bc_img.width) // 2
+            bc_x = max(0, (img_w - bc_img.width) // 2)
             img.paste(bc_img, (bc_x, curr_y + 8))
 
         return img
@@ -509,7 +545,8 @@ def print_receipt_silent(
     dark_mode: Optional[bool] = None,
     transaction_no: Optional[str] = None,
     paper_size: Optional[str] = None,
-    print_logo: Optional[bool] = None
+    print_logo: Optional[bool] = None,
+    barcode_type: Optional[str] = None,
 ) -> Tuple[bool, str]:
     """
     Mencetak struk kasir secara langsung tanpa pop-up pratinjau (Silent Direct Print).
@@ -527,6 +564,7 @@ def print_receipt_silent(
         print_barcode = active_tmpl.get("show_barcode", True)
     if print_logo is None:
         print_logo = active_tmpl.get("show_logo", True)
+    eff_barcode_type = (barcode_type or active_tmpl.get("barcode_type") or "auto").strip().lower()
 
     # 🛡️ Temuan 5: Sanitasi karakter kontrol ASCII non-printable (< 32 kecuali \n, \r, \t)
     # untuk mencegah injeksi sequence ESC/POS liar dari input bebas
@@ -536,14 +574,8 @@ def print_receipt_silent(
 
     # Deteksi paper_size dari konfigurasi
     is_80 = "80" in str(paper_size).lower()
-    if is_80:
-        max_width = 48
-        barcode_module_width = 3  # Proporsional untuk 80mm
-        barcode_height = 48
-    else:  # 58mm
-        max_width = 32
-        barcode_module_width = 2
-        barcode_height = 40
+    paper_dots = _resolve_receipt_paper_dots(is_80, active_tmpl)
+    barcode_height = 48 if is_80 else 40
 
     if dark_mode is None:
         dark_mode = active_tmpl.get("dark_mode", True)
@@ -634,26 +666,9 @@ def print_receipt_silent(
     # Ekstraksi nomor transaksi jika barcode aktif
     trx_no = None
     if print_barcode:
-        trx_no = clean_escpos_text(transaction_no) if transaction_no else None
-        
-        # Fallback: ekstrak dari teks
-        if not trx_no:
-            m_trx = re.search(r'No\.\s*(?:Nota|Trx)\s*:\s*([A-Za-z0-9\-_]+)', normalized_text)
-            if m_trx:
-                trx_no = m_trx.group(1).strip()
-        
-        if not trx_no:
-            for line in reversed(normalized_text.splitlines()):
-                s_line = line.strip()
-                if not s_line:
-                    continue
-                m = re.match(r'^\*([A-Za-z0-9\-_]+)\*$', s_line)
-                if m:
-                    trx_no = m.group(1).strip()
-                    break
-
+        trx_no = _extract_receipt_trx_no(normalized_text, transaction_no)
         if trx_no:
-            # Hapus baris *TRX* dari teks agar tidak tercetak dobel (akan dicetak di bawah barcode)
+            # Hapus baris *TRX* dari teks agar tidak tercetak dobel (akan dicetak di bawah barcode/QR)
             pattern = re.compile(rf"\r?\n\s*\*{re.escape(trx_no)}\*\s*$", re.MULTILINE)
             normalized_text = pattern.sub("", normalized_text)
 
@@ -665,31 +680,66 @@ def print_receipt_silent(
     payload.extend(text_bytes)
     payload.extend(b"\r\n\r\n")
 
-    # Cetak Barcode
+    # Cetak Barcode / QR Code (auto-fit terhadap batas dot kertas agar tidak dibuang firmware)
     if print_barcode and trx_no:
         try:
-            from desktop.utils.barcode_generator import Code128Generator
-            
-            # RATA TENGAH untuk barcode
-            payload.extend(b"\x1b\x61\x01")  # ESC a 1: Center alignment
-            
-            # Generate barcode dengan parameter yang sesuai kertas
-            bc_bytes = Code128Generator.generate_escpos_bytes(
-                trx_no, 
-                height=barcode_height,
-                width=barcode_module_width
+            from desktop.utils.barcode_generator import Code128Generator, generate_qr_image
+
+            fit_w = Code128Generator.fit_module_width(
+                trx_no, paper_dots, max_module_width=2, quiet_zone_modules=10
             )
-            payload.extend(bc_bytes)
-            payload.extend(b"\r\n")
-            
-            # Nomor TRX di bawah barcode
-            payload.extend(f"*{trx_no}*\r\n".encode("ascii", errors="replace"))
-            
-            # Kembali ke rata kiri
-            payload.extend(b"\x1b\x61\x00")
-            
+            use_code128 = (eff_barcode_type == "code128" and fit_w >= 1) or (
+                eff_barcode_type == "auto" and fit_w >= 2
+            )
+
+            if use_code128:
+                payload.extend(b"\x1b\x61\x01")  # ESC a 1: Center alignment
+                bc_bytes = Code128Generator.generate_escpos_bytes(
+                    trx_no,
+                    height=barcode_height,
+                    width=fit_w,
+                    max_width_dots=paper_dots,
+                )
+                payload.extend(bc_bytes)
+                payload.extend(b"\r\n")
+                payload.extend(f"*{trx_no}*\r\n".encode("ascii", errors="replace"))
+                payload.extend(b"\x1b\x61\x00")
+            else:
+                qr_bytes = b""
+                try:
+                    qr_target = 200 if is_80 else 176
+                    qr_img = generate_qr_image(trx_no, target_size_px=qr_target, border=2, show_text=False)
+                    qr_max_dots = min(paper_dots, 224 if is_80 else 192)
+                    qr_bytes = generate_escpos_raster_image(
+                        qr_img,
+                        max_width_dots=qr_max_dots,
+                        max_height_dots=qr_max_dots,
+                        paper_width_dots=paper_dots,
+                    )
+                except Exception as qr_err:
+                    logger.warning(f"[ThermalPrinter] Gagal generate ESC/POS QR: {qr_err}")
+
+                if qr_bytes:
+                    payload.extend(qr_bytes)
+                    payload.extend(b"\x1b\x61\x01")
+                    payload.extend(f"*{trx_no}*\r\n".encode("ascii", errors="replace"))
+                    payload.extend(b"\x1b\x61\x00")
+                elif fit_w >= 1:
+                    payload.extend(b"\x1b\x61\x01")
+                    bc_bytes = Code128Generator.generate_escpos_bytes(
+                        trx_no, height=barcode_height, width=fit_w, max_width_dots=paper_dots
+                    )
+                    payload.extend(bc_bytes)
+                    payload.extend(b"\r\n")
+                    payload.extend(f"*{trx_no}*\r\n".encode("ascii", errors="replace"))
+                    payload.extend(b"\x1b\x61\x00")
+                else:
+                    payload.extend(b"\x1b\x61\x01")
+                    payload.extend(f"*{trx_no}*\r\n".encode("ascii", errors="replace"))
+                    payload.extend(b"\x1b\x61\x00")
+
         except Exception as bc_err:
-            logger.warning(f"[ThermalPrinter] Gagal generate ESC/POS barcode: {bc_err}")
+            logger.warning(f"[ThermalPrinter] Gagal generate ESC/POS barcode/QR: {bc_err}")
             payload.extend(b"\x1b\x61\x01")
             payload.extend(f"*{trx_no}*\r\n".encode("ascii", errors="replace"))
             payload.extend(b"\x1b\x61\x00")
@@ -710,7 +760,8 @@ def print_receipt_silent(
                 is_80=is_80,
                 print_logo=print_logo,
                 print_barcode=print_barcode,
-                transaction_no=trx_no
+                transaction_no=trx_no,
+                barcode_type=eff_barcode_type,
             )
             if rendered_img:
                 return print_image_via_windows_gdi(
