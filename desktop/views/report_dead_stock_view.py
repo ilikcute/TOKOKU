@@ -86,7 +86,7 @@ class ReportDeadStockView(tk.Frame):
         self.cb_preset.pack(side="left", padx=(SP_0, SP_8))
 
         create_btn_primary(
-            tb_r2, text="Terapkan Filter", size="filter", command=self.load_data
+            tb_r2, text="Tampilkan", size="filter", command=self.load_data
         ).pack(side="left", padx=(SP_0, SP_12))
 
         # Search box
