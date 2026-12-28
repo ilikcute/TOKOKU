@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import desktop.styles as _styles
-from desktop.api_client import ForbiddenError, api_client, post_to_ui, run_in_background
+from desktop.api_client import ForbiddenError, api_client, non_blocking_busy, post_to_ui, run_in_background
 from desktop.design_system import (
     auto_wrap_label,
     bind_readonly_combobox,
@@ -1392,7 +1392,8 @@ class BackupRestoreDialog(StandardModal):
                 self.lbl_sch_os_next.config(text="Jadwal Berikut: -")
                 self.lbl_sch_os_last.config(text="Hasil Terakhir: -")
 
-        run_in_background(_bg_worker, on_done=_update, root=self)
+        with non_blocking_busy():
+            run_in_background(_bg_worker, on_done=_update, root=self)
 
     def _save_schedule_and_register_os(self):
         cfg = load_schedule_config()

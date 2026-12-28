@@ -258,36 +258,7 @@ class ReportTaxRecapView(tk.Frame):
         tb = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
 
-        # Row 1: Judul Modul, Status Sync, & Tombol Ekspor
-        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, scale_dpi(SP_8)))
-
-        tk.Label(
-            tb_r1, text="Rekapitulasi PPN & e-Faktur Pajak",
-            font=font_px(FONT_SIZE_H3, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(SP_2, SP_10))
-
-        create_btn_secondary(
-            tb_r1, text="Segarkan", command=self.load_data, size="sm"
-        ).pack(side="right")
-
-        btn_efaktur = create_btn_secondary(
-            tb_r1, text="Export e-Faktur (CSV)", command=self._export_efaktur_modal, size="sm"
-        )
-        btn_efaktur.pack(side="right", padx=(SP_0, scale_dpi(SP_8)))
-
-        btn_export_excel = create_btn_outline(
-            tb_r1, text="Export Rekap (Excel)", command=self._export_excel, size="sm"
-        )
-        btn_export_excel.pack(side="right", padx=(SP_0, scale_dpi(SP_8)))
-
-        self.lbl_status_sync = tk.Label(
-            tb_r1, text="● Siap Memuat", font=FONT_LABEL,
-            fg=COLOR_GREEN, bg=BG_SURFACE_CARD
-        )
-        self.lbl_status_sync.pack(side="right", padx=(SP_0, scale_dpi(SP_12)))
-
-        # Row 2: Periode (Input Tanggal Seragam + Preset) & Tombol Tampilkan
+        # Row 1: Periode (Input Tanggal Seragam + Preset), Tombol Tampilkan, & Ekspor rata kanan
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
@@ -316,7 +287,7 @@ class ReportTaxRecapView(tk.Frame):
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
 
-        # Row 3: Cabang & Ringkasan Status SPT
+        # Row 2: Cabang, Status Sync, Ringkasan Status SPT, & Ekspor rata kanan
         tb_r3 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r3.pack(fill="x")
 
@@ -334,12 +305,28 @@ class ReportTaxRecapView(tk.Frame):
         store_wrap.configure(width=scale_dpi(220))
         store_wrap.pack(side="left")
 
-        # Summary Info Label di Kanan Toolbar (selaras dengan AP/AR)
+        btn_efaktur = create_btn_secondary(
+            tb_r3, text="Export e-Faktur (CSV)", command=self._export_efaktur_modal, size="sm"
+        )
+        btn_efaktur.pack(side="right", padx=(scale_dpi(SP_8), SP_0))
+
+        btn_export_excel = create_btn_outline(
+            tb_r3, text="Export Rekap (Excel)", command=self._export_excel, size="sm"
+        )
+        btn_export_excel.pack(side="right")
+
+        # Summary Info Label & Status Sync di Kanan Toolbar (selaras dengan AP/AR)
         self.lbl_spt_summary = tk.Label(
             tb_r3, text="SPT: NIHIL (Rp 0)", font=FONT_LABEL,
             fg=COLOR_GREEN, bg=BG_SURFACE_CARD
         )
-        self.lbl_spt_summary.pack(side="right", padx=(scale_dpi(SP_8), 0))
+        self.lbl_spt_summary.pack(side="right", padx=(scale_dpi(SP_8), scale_dpi(SP_12)))
+
+        self.lbl_status_sync = tk.Label(
+            tb_r3, text="● Siap Memuat", font=FONT_LABEL,
+            fg=COLOR_GREEN, bg=BG_SURFACE_CARD
+        )
+        self.lbl_status_sync.pack(side="right", padx=(SP_0, scale_dpi(SP_12)))
 
         # 3. KPI Cards Banner (Unmapped for compact layout like AP/AR, kept for compatibility)
         self.kpi_banner = tk.Frame(self, bg=BG_MAIN)

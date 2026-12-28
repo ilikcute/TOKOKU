@@ -61,7 +61,7 @@ from desktop.design_system import (
     ds_filter_combobox,
     ds_filter_button,
 )
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.logger import get_logger
 from desktop.config import client_config
 
@@ -630,7 +630,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 self.units = []
             callback()
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def open_add_product_dialog(self):
         def _on_meta():

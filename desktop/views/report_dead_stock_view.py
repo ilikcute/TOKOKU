@@ -73,29 +73,7 @@ class ReportDeadStockView(tk.Frame):
         filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         filt_inner.pack(fill="x")
 
-        # Row 1: Judul Modul & Tombol Aksi
-        tb_r1 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 8))
-
-        tk.Label(
-            tb_r1,
-            text="Analisis Barang Mati & Slow-Moving Inventory",
-            font=FONT_LABEL,
-            fg=TEXT_PRIMARY,
-            bg=BG_SURFACE_CARD
-        ).pack(side="left")
-
-        self.btn_refresh = create_btn_secondary(
-            tb_r1, text="Segarkan", size="sm", command=self.load_data
-        )
-        self.btn_refresh.pack(side="right")
-
-        self.btn_export_csv = create_btn_outline(
-            tb_r1, text="Ekspor CSV", size="sm", command=self._export_csv
-        )
-        self.btn_export_csv.pack(side="right", padx=(0, SP_4))
-
-        # Row 2: Filter Controls
+        # Row 1: Filter Controls (+ Ekspor rata kanan)
         tb_r2 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x")
 
@@ -120,6 +98,11 @@ class ReportDeadStockView(tk.Frame):
             command=self._apply_client_filter
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
+
+        self.btn_export_csv = create_btn_outline(
+            tb_r2, text="Ekspor CSV", size="sm", command=self._export_csv
+        )
+        self.btn_export_csv.pack(side="right")
 
         # 3. KPI Summary Row (4 stat card datar tanpa card di dalam card)
         kpi_grid = tk.Frame(container, bg=BG_MAIN)
@@ -203,7 +186,6 @@ class ReportDeadStockView(tk.Frame):
         if self.is_loading:
             return
         self.is_loading = True
-        self.btn_refresh.configure(state="disabled")
 
         preset_text = self.cb_preset.get()
         if "> 30" in preset_text:
@@ -224,7 +206,6 @@ class ReportDeadStockView(tk.Frame):
             self.is_loading = False
             if not self.winfo_exists():
                 return
-            self.btn_refresh.configure(state="normal")
             if not res or not isinstance(res, dict):
                 messagebox.showerror("Gagal", "Gagal mengambil data Analisis Barang Mati dari server.", parent=self)
                 return
@@ -238,7 +219,6 @@ class ReportDeadStockView(tk.Frame):
             self.is_loading = False
             if not self.winfo_exists():
                 return
-            self.btn_refresh.configure(state="normal")
             messagebox.showerror("Error", f"Terjadi kesalahan saat memuat laporan:\n{err}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

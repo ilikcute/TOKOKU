@@ -28,12 +28,13 @@ HAS_OPENPYXL = has_openpyxl()
 from desktop.styles import (
     BG_APP_CANVAS,
     BG_CARD,
-    BG_DARK_AMBER,
+    BG_ERROR,
     BG_INPUT_MUTED,
     BG_MAIN,
     BG_ROW_EVEN,
     BG_SIDEBAR_TEAL,
     BG_STATUS_BAR,
+    BG_SUCCESS,
     BG_SURFACE_CARD,
     BG_WARNING,
     BORDER_DEFAULT,
@@ -43,17 +44,18 @@ from desktop.styles import (
     COLOR_CYAN,
     COLOR_GREEN,
     COLOR_PRIMARY,
+    COLOR_PRIMARY_SOFT,
     COLOR_RED,
     COLOR_WARNING,
-    FONT_MONO,
     FONT_NAME,
     FONT_SIZE_BODY,
     INPUT_HEIGHT_MD,
-    TEXT_AMBER_LIGHT,
+    TEXT_ERROR,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    TEXT_SUCCESS,
     TEXT_WARNING,
     font_px,
     format_rupiah,
@@ -114,40 +116,334 @@ class ReportFinancialView(tk.Frame):
         self._build_ui()
         self._load_stores_and_init()
 
-    def _create_report_textarea(self, parent):
-        """Helper untuk membuat Text widget monospaced berscrollbar standar design system."""
-        text_container = tk.Frame(parent, bg=BG_CARD)
-        text_container.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
-
-        scroll_y = ttk.Scrollbar(text_container, orient="vertical")
-        txt = tk.Text(
-            text_container,
-            bg=BG_INPUT_MUTED,
-            fg=TEXT_PRIMARY,
-            font=FONT_MONO,
-            relief="flat",
-            highlightthickness=1,
-            highlightbackground=BORDER_DEFAULT,
-            highlightcolor=BORDER_FOCUS,
-            padx=SP_12,
-            pady=SP_10,
-            selectbackground=BG_SIDEBAR_TEAL,
-            selectforeground=TEXT_ON_DARK,
-            inactiveselectbackground=BG_STATUS_BAR,
-            yscrollcommand=scroll_y.set
-        )
-        scroll_y.configure(command=txt.yview)
-        txt.configure(state="disabled")
-        txt.pack(side="left", fill="both", expand=True)
-        scroll_y.pack(side="right", fill="y")
-        return txt
+    _FIN_INDENT = "    "
+    _DEFAULT_FIN_COLUMNS = (
+        ("code", "Kode", 100, 80, False, "w"),
+        ("name", "Nama Akun", 220, 140, True, "w"),
+        ("amount", "Jumlah", 180, 130, False, "e"),
+    )
 
     @staticmethod
-    def _set_text_readonly(widget, content: str):
-        widget.configure(state="normal")
-        widget.delete("1.0", "end")
-        widget.insert("1.0", content)
-        widget.configure(state="disabled")
+    def _format_financial_amount(amount: float) -> str:
+        """Format angka laporan keuangan untuk tampilan saja: negatif dalam kurung (Rp ...)."""
+        val = float(amount or 0.0)
+        if abs(val) < 0.005:
+            return format_rupiah(0.0)
+        if val < 0:
+            return f"({format_rupiah(abs(val))})"
+        return format_rupiah(val)
+
+    def _create_financial_treeview(
+        self,
+        parent,
+        columns=None,
+        show_scrollbar: bool = True,
+        pad=(SP_8, (SP_0, SP_8)),
+    ) -> ttk.Treeview:
+        """Helper bersama tabel hierarki laporan keuangan (tanpa zebra striping) untuk Neraca, LR, Ekuitas, Arus Kas, & CALK."""
+        cols_spec = columns or self._DEFAULT_FIN_COLUMNS
+        container = tk.Frame(parent, bg=BG_SURFACE_CARD)
+        if show_scrollbar:
+            container.pack(fill="both", expand=True, padx=pad[0], pady=pad[1])
+        else:
+            container.pack(fill="x", padx=pad[0], pady=pad[1])
+
+        tree_kwargs = {
+            "columns": tuple(c[0] for c in cols_spec),
+            "show": "headings",
+            "selectmode": "browse",
+        }
+        scroll_y = None
+        if show_scrollbar:
+            scroll_y = ttk.Scrollbar(container, orient="vertical")
+            tree_kwargs["yscrollcommand"] = scroll_y.set
+
+        tree = ttk.Treeview(container, **tree_kwargs)
+        if scroll_y is not None:
+            scroll_y.configure(command=tree.yview)
+
+        for col_id, heading_text, width, minwidth, stretch, anchor in cols_spec:
+            tree.heading(col_id, text=heading_text, anchor=anchor)
+            tree.column(
+                col_id,
+                width=scale_dpi(width),
+                minwidth=scale_dpi(minwidth),
+                stretch=stretch,
+                anchor=anchor,
+            )
+
+        tree.tag_configure("group", font=font_px(FONT_SIZE_BODY, "bold"), foreground=TEXT_PRIMARY, background=BG_SURFACE_CARD)
+        tree.tag_configure("item", font=font_px(FONT_SIZE_BODY), foreground=TEXT_PRIMARY, background=BG_SURFACE_CARD)
+        tree.tag_configure("subtotal", font=font_px(FONT_SIZE_BODY, "bold"), foreground=TEXT_PRIMARY, background=BG_SURFACE_CARD)
+        tree.tag_configure("total", font=font_px(FONT_SIZE_BODY, "bold"), foreground=TEXT_PRIMARY, background=COLOR_PRIMARY_SOFT)
+
+        if show_scrollbar:
+            tree.pack(side="left", fill="both", expand=True)
+            scroll_y.pack(side="right", fill="y")
+        else:
+            tree.pack(fill="x", expand=True)
+        return tree
+
+    def _populate_financial_treeview(
+        self,
+        tree: ttk.Treeview,
+        rows: list[tuple],
+        *,
+        empty_title: str | None = None,
+        empty_subtitle: str | None = None,
+        auto_height: bool = False,
+    ):
+        """Isi ulang tabel hierarki dari daftar tuple (*values, tag)."""
+        tree.delete(*tree.get_children())
+        for row in rows:
+            tree.insert("", "end", values=row[:-1], tags=(row[-1],))
+        if auto_height:
+            tree.configure(height=max(1, len(rows)))
+        if empty_title:
+            sync_tree_empty_state(
+                tree,
+                title=empty_title,
+                subtitle=empty_subtitle or "",
+                action_text="Muat Ulang",
+                on_action=self.load_data,
+            )
+
+    @classmethod
+    def _build_balance_sheet_rows(cls, bs: dict) -> tuple[list[tuple[str, str, str, str]], list[tuple[str, str, str, str]]]:
+        """Bangun baris (code, name, amount_str, tag) Neraca 1:1 dari report_data['balance_sheet']."""
+        fmt = cls._format_financial_amount
+        indent = cls._FIN_INDENT
+
+        assets = bs.get("assets") or {}
+        cur_assets = assets.get("current_assets") or []
+        fix_assets = assets.get("fixed_assets") or []
+
+        asset_rows: list[tuple[str, str, str, str]] = [("", "Aset Lancar", "", "group")]
+        for item in cur_assets:
+            net_amt = float(item.get("net_amount") if item.get("net_amount") is not None else (item.get("amount") or 0.0))
+            asset_rows.append((str(item.get("code") or "-"), f"{indent}{item.get('name') or '-'}", fmt(net_amt), "item"))
+        asset_rows.append(("", "Total Aset Lancar", fmt(float(assets.get("total_current_assets") or 0.0)), "subtotal"))
+
+        asset_rows.append(("", "Aset Tetap (Neto)", "", "group"))
+        for item in fix_assets:
+            net_amt = float(item.get("net_amount") if item.get("net_amount") is not None else (item.get("amount") or 0.0))
+            asset_rows.append((str(item.get("code") or "-"), f"{indent}{item.get('name') or '-'}", fmt(net_amt), "item"))
+        asset_rows.append(("", "Total Aset Tetap Neto", fmt(float(assets.get("total_fixed_assets") or 0.0)), "subtotal"))
+        asset_rows.append(("", "Total Aset (Aktiva)", fmt(float(assets.get("total_assets") or 0.0)), "total"))
+
+        liabs = bs.get("liabilities") or {}
+        equity = bs.get("equity") or {}
+        cur_liabs = liabs.get("current_liabilities") or []
+        long_liabs = liabs.get("long_term_liabilities") or []
+        eq_items = equity.get("items") or []
+
+        liab_eq_rows: list[tuple[str, str, str, str]] = [("", "Kewajiban Jangka Pendek", "", "group")]
+        for item in cur_liabs:
+            amt = float(item.get("amount") or 0.0)
+            liab_eq_rows.append((str(item.get("code") or "-"), f"{indent}{item.get('name') or '-'}", fmt(amt), "item"))
+        liab_eq_rows.append(("", "Total Kewajiban Lancar", fmt(float(liabs.get("total_current_liabilities") or 0.0)), "subtotal"))
+
+        if long_liabs:
+            liab_eq_rows.append(("", "Kewajiban Jangka Panjang", "", "group"))
+            for item in long_liabs:
+                amt = float(item.get("amount") or 0.0)
+                liab_eq_rows.append((str(item.get("code") or "-"), f"{indent}{item.get('name') or '-'}", fmt(amt), "item"))
+            liab_eq_rows.append(("", "Total Kewajiban Jangka Panjang", fmt(float(liabs.get("total_long_term_liabilities") or 0.0)), "subtotal"))
+
+        liab_eq_rows.append(("", "Total Kewajiban", fmt(float(liabs.get("total_liabilities") or 0.0)), "subtotal"))
+
+        liab_eq_rows.append(("", "Ekuitas (Modal Pemilik)", "", "group"))
+        for item in eq_items:
+            net_amt = float(item.get("net_amount") if item.get("net_amount") is not None else (item.get("amount") or 0.0))
+            liab_eq_rows.append((str(item.get("code") or "-"), f"{indent}{item.get('name') or '-'}", fmt(net_amt), "item"))
+        liab_eq_rows.append(("", "Total Ekuitas", fmt(float(equity.get("total_equity") or 0.0)), "subtotal"))
+        liab_eq_rows.append(("", "Total Kewajiban & Ekuitas", fmt(float(bs.get("total_liabilities_and_equity") or 0.0)), "total"))
+
+        return asset_rows, liab_eq_rows
+
+    @classmethod
+    def _build_income_statement_rows(cls, pnl: dict) -> list[tuple[str, str, str, str]]:
+        """Bangun baris (code, name, amount_str, tag) Laba Rugi 1:1 dari report_data['income_statement']."""
+        fmt = cls._format_financial_amount
+        indent = cls._FIN_INDENT
+        is_estimated = bool(pnl.get("is_costing_estimated", False))
+        deductions = pnl.get("sales_deductions") or {}
+        op_expenses = pnl.get("operating_expenses") or {}
+        other_inc = pnl.get("other_income") or {}
+        other_exp = pnl.get("other_expenses") or {}
+
+        rows: list[tuple[str, str, str, str]] = [
+            ("", "I. Pendapatan Usaha", "", "group"),
+            ("4101", f"{indent}Penjualan Bruto", fmt(float(pnl.get("gross_sales") or 0.0)), "item"),
+            ("", f"{indent}Dikurangi Potongan & Retur Penjualan", "", "group"),
+            ("4102", f"{indent * 2}Retur Penjualan", fmt(float(deductions.get("sales_returns") or 0.0)), "item"),
+            ("4103", f"{indent * 2}Diskon Penjualan", fmt(float(deductions.get("sales_discounts") or 0.0)), "item"),
+            ("4104", f"{indent * 2}Potongan Harga", fmt(float(deductions.get("sales_allowance") or 0.0)), "item"),
+            ("", "Pendapatan Usaha Netto", fmt(float(pnl.get("net_sales") or 0.0)), "subtotal"),
+            ("", "II. Harga Pokok Penjualan (HPP)" + (" [Estimasi Historis]" if is_estimated else ""), "", "group"),
+            ("5101", f"{indent}Harga Pokok Penjualan", fmt(float(pnl.get("cogs") or 0.0)), "item"),
+            ("", "Laba Kotor (Gross Profit)" + (" *" if is_estimated else ""), fmt(float(pnl.get("gross_profit") or 0.0)), "subtotal"),
+            ("", "III. Beban Operasional Usaha", "", "group"),
+        ]
+        for item in op_expenses.get("items") or []:
+            rows.append((str(item.get("code") or "-"), f"{indent}{item.get('name') or '-'}", fmt(float(item.get("amount") or 0.0)), "item"))
+        rows.extend([
+            ("", "Total Beban Usaha", fmt(float(op_expenses.get("total") or 0.0)), "subtotal"),
+            ("", "Laba Usaha (Operating Income)", fmt(float(pnl.get("operating_income") or 0.0)), "subtotal"),
+            ("", "IV. Pendapatan & (Beban) Lain-lain", "", "group"),
+            ("4201, 4202", f"{indent}Pendapatan Lain-lain", fmt(float(other_inc.get("total") or 0.0)), "item"),
+            ("6104, 6201", f"{indent}Beban Lain-lain", fmt(float(other_exp.get("total") or 0.0)), "item"),
+            ("", "Laba / (Rugi) Bersih Tahun Berjalan", fmt(float(pnl.get("net_income") or 0.0)), "total"),
+        ])
+        return rows
+
+    @classmethod
+    def _build_equity_rows(cls, eq: dict) -> list[tuple[str, str, str, str]]:
+        """Bangun baris (code, name, amount_str, tag) Perubahan Ekuitas 1:1 dari report_data['equity']."""
+        fmt = cls._format_financial_amount
+        year = eq.get("year", today_wib().year)
+        beg_eq = float(eq.get("beginning_equity") or 0.0)
+        add_cap = float(eq.get("additional_capital") or 0.0)
+        net_inc = float(eq.get("net_income") or 0.0)
+        draws = float(eq.get("withdrawals") or 0.0)
+        end_eq = float(eq.get("ending_equity") or 0.0)
+
+        return [
+            ("", f"1. Modal Awal Pemilik (per 1 Januari {year})", fmt(beg_eq), "item"),
+            ("", "2. (+) Tambahan Setoran Modal Tahun Berjalan", fmt(add_cap), "item"),
+            ("", "3. (+/-) Laba / (Rugi) Bersih Tahun Berjalan", fmt(net_inc), "item"),
+            ("", "4. (-) Pengambilan Prive / Bagi Laba Pemilik", fmt(-draws), "item"),
+            ("", f"5. Modal Akhir Pemilik (per 31 Desember {year})", fmt(end_eq), "total"),
+        ]
+
+    @classmethod
+    def _build_cash_flow_rows(cls, cf: dict) -> list[tuple[str, str, str, str]]:
+        """Bangun baris (code, name, amount_str, tag) Arus Kas 1:1 dari report_data['cash_flow']."""
+        fmt = cls._format_financial_amount
+        indent = cls._FIN_INDENT
+        op = cf.get("operating_activities") or {}
+        inv = cf.get("investing_activities") or {}
+        fin = cf.get("financing_activities") or {}
+
+        return [
+            ("", "Saldo Kas & Setara Kas Awal Periode", fmt(float(cf.get("beginning_cash") or 0.0)), "subtotal"),
+            ("", "I. Arus Kas dari Aktivitas Operasi", "", "group"),
+            ("", f"{indent}Penerimaan Kas dari Pelanggan (Penjualan / AR)", fmt(float(op.get("cash_from_sales") or 0.0)), "item"),
+            ("", f"{indent}Pembayaran Kas ke Pemasok & Persediaan (AP/PB)", fmt(-float(op.get("cash_for_suppliers") or 0.0)), "item"),
+            ("", f"{indent}Pengembalian Kas Retur Penjualan", fmt(-float(op.get("cash_for_refunds") or 0.0)), "item"),
+            ("", f"{indent}Pengeluaran Kas Operasional & Beban Usaha", fmt(-float(op.get("cash_for_operations") or 0.0)), "item"),
+            ("", "Arus Kas Bersih dari Aktivitas Operasi", fmt(float(op.get("net_cash") or 0.0)), "subtotal"),
+            ("", "II. Arus Kas dari Aktivitas Investasi", "", "group"),
+            ("", f"{indent}Perolehan / Pembelian Peralatan & Aset Tetap", fmt(-float(inv.get("equipment_purchase") or 0.0)), "item"),
+            ("", "Arus Kas Bersih dari Aktivitas Investasi", fmt(float(inv.get("net_cash") or 0.0)), "subtotal"),
+            ("", "III. Arus Kas dari Aktivitas Pendanaan", "", "group"),
+            ("", f"{indent}Setoran Modal / Prive / Pinjaman Bank", fmt(float(fin.get("net_cash") or 0.0)), "item"),
+            ("", "Arus Kas Bersih dari Aktivitas Pendanaan", fmt(float(fin.get("net_cash") or 0.0)), "subtotal"),
+            ("", "Kenaikan / (Penurunan) Bersih Kas", fmt(float(cf.get("net_change_in_cash") or 0.0)), "subtotal"),
+            ("", "Saldo Kas & Setara Kas Akhir Periode", fmt(float(cf.get("ending_cash") or 0.0)), "total"),
+        ]
+
+    @classmethod
+    def _build_notes_policy_rows(cls, nt: dict) -> list[tuple[str, str]]:
+        """Bangun baris kebijakan akuntansi (Uraian, Keterangan) untuk grid label CALK."""
+        pol = nt.get("policies") or {}
+        rows = [
+            ("Standar Penyusunan", str(pol.get("accounting_standard", pol.get("standard", "Standar Akuntansi Ritel")))),
+            ("Metode Valuasi HPP", str(pol.get("costing_method", "Moving Average"))),
+        ]
+        cutover_note = nt.get("costing_bootstrap_note") or pol.get("costing_bootstrap_note")
+        if cutover_note:
+            rows.append(("Transisi Costing", str(cutover_note)))
+        rows.extend([
+            ("Sistem Inventaris", str(pol.get("inventory_system", "Perpetual"))),
+            ("Pengakuan Omset", str(pol.get("revenue_recognition", "Akrual Ritel"))),
+        ])
+        return rows
+
+    @classmethod
+    def _build_notes_material_rows(cls, nt: dict) -> list[tuple[str, str, str, str]]:
+        """Bangun baris Treeview (Kode, Uraian, Jumlah, tag) akun material CALK."""
+        fmt = cls._format_financial_amount
+        indent = cls._FIN_INDENT
+
+        cash = nt.get("cash_and_equivalents") or {}
+        cash_items = cash.get("items") if cash.get("items") is not None else (cash.get("details") or [])
+
+        ap = nt.get("accounts_payable") or {}
+        ap_amt = float(ap.get("total_amount") if ap.get("total_amount") is not None else (ap.get("total_outstanding") or 0.0))
+        ap_open = int(ap.get("open_invoices_count") if ap.get("open_invoices_count") is not None else (ap.get("count_open") or 0))
+
+        ar = nt.get("accounts_receivable") or {}
+        ar_amt = float(ar.get("total_amount") if ar.get("total_amount") is not None else (ar.get("total_outstanding") or 0.0))
+        ar_open = int(ar.get("open_invoices_count") if ar.get("open_invoices_count") is not None else (ar.get("count_open") or 0))
+
+        inv = nt.get("inventory_valuation") or {}
+        inv_amt = float(inv.get("gl_inventory_balance") if inv.get("gl_inventory_balance") is not None else (inv.get("total_cost_value") or 0.0))
+
+        rows: list[tuple[str, str, str, str]] = [("", "Kas & Setara Kas", "", "group")]
+        for item in cash_items:
+            rows.append((
+                str(item.get("code") or "-"),
+                f"{indent}{item.get('name') or '-'}",
+                fmt(float(item.get("balance") or 0.0)),
+                "item",
+            ))
+        rows.extend([
+            ("", "Total Kas & Setara Kas", fmt(float(cash.get("total") or 0.0)), "subtotal"),
+            ("", "Utang Usaha", "", "group"),
+            ("", f"{indent}Utang Usaha (Faktur Belum Lunas: {ap_open} dokumen)", fmt(ap_amt), "item"),
+            ("", "Piutang Usaha", "", "group"),
+            ("", f"{indent}Piutang Usaha (Faktur Belum Lunas: {ar_open} dokumen)", fmt(ar_amt), "item"),
+            ("", "Persediaan", "", "group"),
+            ("", f"{indent}Nilai Persediaan Akhir", fmt(inv_amt), "item"),
+        ])
+        return rows
+
+    @classmethod
+    def _build_notes_adjustment_rows(cls, nt: dict) -> tuple[list[tuple[str, str, str, str, str]], int]:
+        """Bangun maksimal 10 baris jurnal koreksi CALK beserta total jumlah tercatat."""
+        fmt = cls._format_financial_amount
+        adjs = nt.get("adjustments_and_corrections") or []
+        rows: list[tuple[str, str, str, str, str]] = []
+        for j in adjs[:10]:
+            adj_amt = float(j.get("amount") if j.get("amount") is not None else (j.get("total_debit") or 0.0))
+            rows.append((
+                str(j.get("entry_no") or "-"),
+                str(j.get("entry_date") or "-"),
+                str(j.get("description") or "-"),
+                fmt(adj_amt),
+                "item",
+            ))
+        return rows, len(adjs)
+
+    @classmethod
+    def _build_notes_integrity_rows(cls, nt: dict) -> list[tuple[str, str, str, str]]:
+        """Bangun baris Treeview (Pemeriksaan, Hasil, Selisih, tag) uji integritas CALK."""
+        fmt = cls._format_financial_amount
+        integ = nt.get("integrity_checks") or {}
+        rows: list[tuple[str, str, str, str]] = [
+            (
+                "Keseimbangan Neraca (A = L + E)",
+                "Lolos (Seimbang)" if integ.get("balance_sheet_balanced") else "Terdapat Selisih",
+                fmt(float(integ.get("balance_sheet_discrepancy") or 0.0)),
+                "item",
+            ),
+        ]
+        if "cash_flow_reconciled" in integ:
+            rows.append((
+                "Rekonsiliasi Arus Kas == Kas",
+                "Lolos" if integ.get("cash_flow_reconciled") else "Terdapat Selisih",
+                "-",
+                "item",
+            ))
+        if "equity_reconciled" in integ:
+            rows.append((
+                "Rekonsiliasi Ekuitas == Neraca",
+                "Lolos" if integ.get("equity_reconciled") else "Terdapat Selisih",
+                "-",
+                "item",
+            ))
+        return rows
 
     def _can_recalc_gl(self) -> bool:
         mw = getattr(self, "main_window", None)
@@ -169,46 +465,11 @@ class ReportFinancialView(tk.Frame):
     def _build_ui(self):
         # 1. Control Toolbar (Unified Single Card)
         toolbar = FlatCardFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        toolbar.pack(fill="x", padx=SP_16, pady=(SP_10, SP_8))
+        toolbar.pack(fill="x", padx=SP_8, pady=(SP_10, SP_8))
 
-        # Row 1: Judul Modul & Tombol Aksi
-        tb_r0 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
-        tb_r0.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
-
-        tk.Label(
-            tb_r0,
-            text="LAPORAN KEUANGAN BACKOFFICE (FINANCIAL STATEMENTS)",
-            font=FONT_LABEL,
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE_CARD
-        ).pack(side="left")
-
-        btn_print = create_btn_secondary(tb_r0, text="Cetak / PDF", command=self._print_html, size="sm")
-        btn_print.pack(side="right", padx=(SP_4, SP_0))
-
-        btn_xlsx = create_btn_secondary(tb_r0, text="Ekspor XLSX", command=self._export_xlsx, size="sm")
-        btn_xlsx.pack(side="right", padx=(SP_4, SP_0))
-
-        self.btn_recalc = create_btn_outline(tb_r0, text="Rekalkulasi GL", command=self._run_financial_recalculation, size="sm")
-        if self._can_recalc_gl():
-            self.btn_recalc.pack(side="right", padx=(SP_4, SP_0))
-
-        btn_refresh = create_btn_secondary(tb_r0, text="Segarkan", command=self.load_data, size="sm")
-        btn_refresh.pack(side="right", padx=(SP_4, SP_0))
-
-        # Sync Status Indicator di kanan header
-        self.lbl_status_sync = tk.Label(
-            tb_r0,
-            text="● Siap Memuat GL",
-            font=FONT_LABEL,
-            fg=COLOR_GREEN,
-            bg=BG_SURFACE_CARD
-        )
-        self.lbl_status_sync.pack(side="right", padx=(SP_0, scale_dpi(SP_12)))
-
-        # Baris 2: Filter Toko, Cut-off Neraca, Tahun Buku & Bulan
+        # Baris 1: Toko, Cut-off Neraca + Status Sync, Rekalkulasi GL (pisah 24px), Ekspor/Cetak rata kanan
         tb_row1 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
-        tb_row1.pack(fill="x", padx=SP_12, pady=(SP_4, scale_dpi(SP_8)))
+        tb_row1.pack(fill="x", padx=SP_12, pady=(SP_8, scale_dpi(SP_8)))
 
         # Toko / Cabang
         tk.Label(tb_row1, text="Toko:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
@@ -216,7 +477,7 @@ class ReportFinancialView(tk.Frame):
             tb_row1,
             values=["Konsolidasi (Semua Toko)"],
             state="readonly",
-            width=24,
+            width=20,
             font=FONT_MICRO
         )
         self.cb_store.set("Konsolidasi (Semua Toko)")
@@ -240,20 +501,43 @@ class ReportFinancialView(tk.Frame):
         self.as_of_box.pack(side="left", padx=(SP_0, scale_dpi(SP_12)))
         self.ent_as_of.bind("<Return>", lambda e: self.load_data())
 
-        # Tahun Buku (Ekuitas & CALK) & Pemilih Bulan Historis
-        tk.Label(tb_row1, text="Tahun:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.sp_year = ttk.Combobox(
+        btn_print = create_btn_secondary(tb_row1, text="Cetak / PDF", command=self._print_html, size="sm")
+        btn_print.pack(side="right", padx=(SP_4, SP_0))
+
+        btn_xlsx = create_btn_secondary(tb_row1, text="Ekspor XLSX", command=self._export_xlsx, size="sm")
+        btn_xlsx.pack(side="right", padx=(SP_4, SP_0))
+
+        # Aksi pengubah data dipisah 24px dari grup ekspor (laporan.md)
+        self.btn_recalc = create_btn_outline(tb_row1, text="Rekalkulasi GL", command=self._run_financial_recalculation, size="sm")
+        if self._can_recalc_gl():
+            self.btn_recalc.pack(side="right", padx=(SP_0, scale_dpi(24)))
+
+        self.lbl_status_sync = tk.Label(
             tb_row1,
+            text="● Siap Memuat GL",
+            font=FONT_LABEL,
+            fg=COLOR_GREEN,
+            bg=BG_SURFACE_CARD
+        )
+        self.lbl_status_sync.pack(side="right", padx=(SP_0, scale_dpi(SP_12)))
+
+        # Baris 2: Tahun Buku, Bulan, & Rentang Periode Laba Rugi / Arus Kas + Presets
+        tb_row2 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
+        tb_row2.pack(fill="x", padx=SP_8, pady=(SP_0, SP_8))
+
+        tk.Label(tb_row2, text="Tahun:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_2))
+        self.sp_year = ttk.Combobox(
+            tb_row2,
             values=[str(y) for y in range(today.year - 5, today.year + 4)],
-            width=7,
+            width=4,
             state="readonly",
             font=FONT_MICRO
         )
         self.sp_year.set(str(today.year))
-        self.sp_year.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
+        self.sp_year.pack(side="left", padx=(SP_0, SP_4), ipady=SP_2)
         self.sp_year.bind("<<ComboboxSelected>>", lambda e: self._on_year_or_month_selected())
 
-        tk.Label(tb_row1, text="Bulan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_row2, text="Bulan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_2))
         self.MONTH_OPTIONS = [
             "Semua / Kustom",
             "01 - Januari", "02 - Februari", "03 - Maret", "04 - April",
@@ -261,24 +545,20 @@ class ReportFinancialView(tk.Frame):
             "09 - September", "10 - Oktober", "11 - November", "12 - Desember"
         ]
         self.cb_month = ttk.Combobox(
-            tb_row1,
+            tb_row2,
             values=self.MONTH_OPTIONS,
-            width=14,
+            width=10,
             state="readonly",
             font=FONT_MICRO
         )
         self.cb_month.current(today.month)
-        self.cb_month.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
+        self.cb_month.pack(side="left", padx=(SP_0, SP_4), ipady=SP_2)
         self.cb_month.bind("<<ComboboxSelected>>", lambda e: self._on_year_or_month_selected())
 
-        # Baris 3: Rentang Periode Laba Rugi & Arus Kas + Presets
-        tb_row2 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
-        tb_row2.pack(fill="x", padx=SP_12, pady=(SP_0, SP_8))
-
         tk.Label(
-            tb_row2, text="Periode (Laba Rugi & Arus Kas):",
+            tb_row2, text="Periode:",
             font=font_px(FONT_SIZE_BODY, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
-        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
+        ).pack(side="left", padx=(SP_0, SP_2))
 
         self.date_range_bar, self.ent_start, self.ent_end = create_date_range_input(
             tb_row2,
@@ -508,48 +788,106 @@ class ReportFinancialView(tk.Frame):
     # TAB 1: NERACA (BALANCE SHEET)
     # -------------------------------------------------------------------------
     def _build_tab_balance_sheet(self):
-        # Status Invarian Header
-        hdr_frame = tk.Frame(self.tab_bs, bg=BG_SURFACE_CARD)
-        hdr_frame.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
+        # Banner status keseimbangan Neraca di atas tabel
+        self.bs_status_banner = tk.Frame(
+            self.tab_bs,
+            bg=BG_SURFACE_CARD,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+        )
+        self.bs_status_banner.pack(fill="x", padx=SP_8, pady=(SP_8, SP_6))
 
         self.lbl_bs_status = tk.Label(
-            hdr_frame,
+            self.bs_status_banner,
             text="Menunggu Data Neraca",
-            font=FONT_LABEL,
-            fg=COLOR_BLUE,
-            bg=BG_SURFACE_CARD
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_SECONDARY,
+            bg=BG_SURFACE_CARD,
+            anchor="w",
         )
-        self.lbl_bs_status.pack(side="left")
+        self.lbl_bs_status.pack(fill="x", padx=SP_12, pady=SP_6)
 
-        # Split 2 Kolom (Aset vs Liabilitas & Ekuitas)
+        # Split 2 Kolom sama lebar (Aset | Liabilitas & Ekuitas)
         cols_frame = tk.Frame(self.tab_bs, bg=BG_SURFACE_CARD)
         cols_frame.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
+        cols_frame.columnconfigure(0, weight=1, uniform="bs_col")
+        cols_frame.columnconfigure(1, weight=1, uniform="bs_col")
+        cols_frame.rowconfigure(0, weight=1)
 
         # Kolom Kiri: Aset
-        left_card = FlatCardFrame(cols_frame, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
-        left_card.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_4))
+        left_card = FlatCardFrame(cols_frame, fg_color=BG_SURFACE_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
+        left_card.grid(row=0, column=0, sticky="nsew", padx=(SP_0, SP_4))
 
         tk.Label(
             left_card,
-            text="ASET (AKTIVA)",
-            font=FONT_LABEL,
-            fg=COLOR_BLUE,
-            bg=BG_CARD
+            text="Aset (Aktiva)",
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD,
         ).pack(anchor="w", padx=SP_12, pady=(SP_8, SP_4))
-        self.txt_bs_assets = self._create_report_textarea(left_card)
+
+        # Bar total tersemat di bawah agar total akhir selalu terlihat saat daftar akun digulir
+        total_assets_bar = tk.Frame(left_card, bg=COLOR_PRIMARY_SOFT)
+        total_assets_bar.pack(side="bottom", fill="x", padx=SP_8, pady=(SP_0, SP_8))
+        tk.Frame(total_assets_bar, bg=BORDER_DEFAULT, height=1).pack(fill="x")
+        total_assets_row = tk.Frame(total_assets_bar, bg=COLOR_PRIMARY_SOFT)
+        total_assets_row.pack(fill="x", padx=SP_12, pady=SP_6)
+        tk.Label(
+            total_assets_row,
+            text="Total Aset (Aktiva)",
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=COLOR_PRIMARY_SOFT,
+            anchor="w",
+        ).pack(side="left")
+        self.lbl_bs_total_assets = tk.Label(
+            total_assets_row,
+            text="Rp 0",
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=COLOR_PRIMARY_SOFT,
+            anchor="e",
+        )
+        self.lbl_bs_total_assets.pack(side="right")
+
+        self.tree_bs_assets = self._create_financial_treeview(left_card)
 
         # Kolom Kanan: Liabilitas & Ekuitas
-        right_card = FlatCardFrame(cols_frame, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
-        right_card.pack(side="right", fill="both", expand=True, padx=(SP_4, SP_0))
+        right_card = FlatCardFrame(cols_frame, fg_color=BG_SURFACE_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
+        right_card.grid(row=0, column=1, sticky="nsew", padx=(SP_4, SP_0))
 
         tk.Label(
             right_card,
-            text="LIABILITAS & EKUITAS (PASIVA)",
-            font=FONT_LABEL,
-            fg=COLOR_PRIMARY,
-            bg=BG_CARD
+            text="Liabilitas & Ekuitas (Pasiva)",
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD,
         ).pack(anchor="w", padx=SP_12, pady=(SP_8, SP_4))
-        self.txt_bs_liab_eq = self._create_report_textarea(right_card)
+
+        total_liab_eq_bar = tk.Frame(right_card, bg=COLOR_PRIMARY_SOFT)
+        total_liab_eq_bar.pack(side="bottom", fill="x", padx=SP_8, pady=(SP_0, SP_8))
+        tk.Frame(total_liab_eq_bar, bg=BORDER_DEFAULT, height=1).pack(fill="x")
+        total_liab_eq_row = tk.Frame(total_liab_eq_bar, bg=COLOR_PRIMARY_SOFT)
+        total_liab_eq_row.pack(fill="x", padx=SP_12, pady=SP_6)
+        tk.Label(
+            total_liab_eq_row,
+            text="Total Kewajiban & Ekuitas",
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=COLOR_PRIMARY_SOFT,
+            anchor="w",
+        ).pack(side="left")
+        self.lbl_bs_total_liab_eq = tk.Label(
+            total_liab_eq_row,
+            text="Rp 0",
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=COLOR_PRIMARY_SOFT,
+            anchor="e",
+        )
+        self.lbl_bs_total_liab_eq.pack(side="right")
+
+        self.tree_bs_liab_eq = self._create_financial_treeview(right_card)
 
     # -------------------------------------------------------------------------
     # TAB 2: LABA RUGI (INCOME STATEMENT / P&L)
@@ -561,48 +899,90 @@ class ReportFinancialView(tk.Frame):
         self.lbl_is_summary = tk.Label(
             hdr_frame,
             text="Ringkasan Laba Rugi Periode Berjalan",
-            font=FONT_LABEL,
-            fg=COLOR_GREEN,
-            bg=BG_SURFACE_CARD
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD,
         )
         self.lbl_is_summary.pack(side="left", anchor="w")
 
-        # Badge peringatan estimasi HPP
+        # Badge peringatan estimasi HPP (memakai token BG_WARNING / TEXT_WARNING)
         self.badge_is_estimated = tk.Label(
             hdr_frame,
             text="ESTIMASI HPP",
-            font=FONT_LABEL,
-            fg=TEXT_AMBER_LIGHT,
-            bg=BG_DARK_AMBER,
+            font=font_px(12, "bold"),
+            fg=TEXT_WARNING,
+            bg=BG_WARNING,
+            highlightthickness=1,
+            highlightbackground=COLOR_WARNING,
             padx=SP_8,
-            pady=SP_2
+            pady=SP_2,
         )
         self.badge_is_estimated.pack_forget()
 
-        # Alert banner penjelas
+        # Banner peringatan transaksi belum tutup hari (EOD)
+        self.banner_is_pending_eod = FlatCardFrame(
+            self.tab_is,
+            fg_color=BG_WARNING,
+            corner_radius=4,
+            border_width=1,
+            border_color=COLOR_WARNING,
+        )
+        self.lbl_banner_is_pending_eod = tk.Label(
+            self.banner_is_pending_eod,
+            text="",
+            font=font_px(12),
+            fg=TEXT_WARNING,
+            bg=BG_WARNING,
+            wraplength=scale_dpi(800),
+            justify="left",
+            anchor="w",
+        )
+        self.lbl_banner_is_pending_eod.pack(fill="x", padx=SP_12, pady=SP_6)
+        self.banner_is_pending_eod.pack_forget()
+
+        # Banner peringatan estimasi HPP historis
         self.banner_is_estimated = FlatCardFrame(
             self.tab_is,
             fg_color=BG_WARNING,
             corner_radius=4,
             border_width=1,
-            border_color=COLOR_WARNING
+            border_color=COLOR_WARNING,
         )
         self.lbl_banner_is_estimated = tk.Label(
             self.banner_is_estimated,
             text="",
-            font=FONT_MICRO,
+            font=font_px(12),
             fg=TEXT_WARNING,
             bg=BG_WARNING,
             wraplength=scale_dpi(800),
-            justify="left"
+            justify="left",
+            anchor="w",
         )
-        self.lbl_banner_is_estimated.pack(fill="x", padx=SP_10, pady=SP_6)
+        self.lbl_banner_is_estimated.pack(fill="x", padx=SP_12, pady=SP_6)
         self.banner_is_estimated.pack_forget()
 
-        self.card_is = FlatCardFrame(self.tab_is, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
+        def _sync_banner_wrap(_evt=None):
+            w = max(scale_dpi(320), self.tab_is.winfo_width() - scale_dpi(48))
+            self.lbl_banner_is_pending_eod.configure(wraplength=w)
+            self.lbl_banner_is_estimated.configure(wraplength=w)
+
+        self.tab_is.bind("<Configure>", _sync_banner_wrap, add="+")
+
+        self.card_is = FlatCardFrame(self.tab_is, fg_color=BG_SURFACE_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
         self.card_is.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
-        self.txt_is = self._create_report_textarea(self.card_is)
+        self.lbl_is_footnote = tk.Label(
+            self.card_is,
+            text="",
+            font=font_px(12),
+            fg=TEXT_SECONDARY,
+            bg=BG_SURFACE_CARD,
+            anchor="w",
+            justify="left",
+        )
+        self.lbl_is_footnote.pack_forget()
+
+        self.tree_is = self._create_financial_treeview(self.card_is, pad=(SP_8, (SP_8, SP_8)))
 
     # -------------------------------------------------------------------------
     # TAB 3: PERUBAHAN EKUITAS (STATEMENT OF CHANGES IN EQUITY)
@@ -614,16 +994,31 @@ class ReportFinancialView(tk.Frame):
         self.lbl_eq_summary = tk.Label(
             hdr_frame,
             text="Rollforward Perubahan Ekuitas Pemilik",
-            font=FONT_LABEL,
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE_CARD
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD,
         )
         self.lbl_eq_summary.pack(side="left")
 
-        card = FlatCardFrame(self.tab_eq, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(self.tab_eq, fg_color=BG_SURFACE_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
-        self.txt_eq = self._create_report_textarea(card)
+        self.lbl_eq_note = tk.Label(
+            card,
+            text=(
+                "Catatan Invarian:\n"
+                "• Modal Akhir WAJIB sama persis dengan Total Ekuitas pada Neraca per 31 Desember.\n"
+                "• Akun Prive (3401) dan Pembagian Laba (3402) diperhitungkan sebagai pengurang modal."
+            ),
+            font=font_px(12),
+            fg=TEXT_SECONDARY,
+            bg=BG_SURFACE_CARD,
+            anchor="w",
+            justify="left",
+        )
+        self.lbl_eq_note.pack(side="bottom", fill="x", padx=SP_12, pady=(SP_0, SP_8))
+
+        self.tree_eq = self._create_financial_treeview(card, pad=(SP_8, (SP_8, SP_8)))
 
     # -------------------------------------------------------------------------
     # TAB 4: ARUS KAS (CASH FLOW STATEMENT - METODE LANGSUNG)
@@ -635,16 +1030,16 @@ class ReportFinancialView(tk.Frame):
         self.lbl_cf_summary = tk.Label(
             hdr_frame,
             text="Laporan Arus Kas (Metode Langsung)",
-            font=FONT_LABEL,
-            fg=COLOR_GREEN,
-            bg=BG_SURFACE_CARD
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD,
         )
         self.lbl_cf_summary.pack(side="left")
 
-        card = FlatCardFrame(self.tab_cf, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(self.tab_cf, fg_color=BG_SURFACE_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
-        self.txt_cf = self._create_report_textarea(card)
+        self.tree_cf = self._create_financial_treeview(card, pad=(SP_8, (SP_8, SP_8)))
 
     # -------------------------------------------------------------------------
     # TAB 5: NERACA SALDO (TRIAL BALANCE)
@@ -705,16 +1100,153 @@ class ReportFinancialView(tk.Frame):
         self.lbl_nt_summary = tk.Label(
             hdr_frame,
             text="Catatan Atas Laporan Keuangan (CALK) & Kebijakan Akuntansi",
-            font=FONT_LABEL,
-            fg=COLOR_BLUE,
-            bg=BG_SURFACE_CARD
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD,
         )
         self.lbl_nt_summary.pack(side="left")
 
-        card = FlatCardFrame(self.tab_nt, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(self.tab_nt, fg_color=BG_SURFACE_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
-        self.txt_notes = self._create_report_textarea(card)
+        self.notes_canvas = tk.Canvas(card, bg=BG_SURFACE_CARD, highlightthickness=0, bd=0)
+        notes_scroll_y = ttk.Scrollbar(card, orient="vertical", command=self.notes_canvas.yview)
+        self.notes_canvas.configure(yscrollcommand=notes_scroll_y.set)
+        notes_scroll_y.pack(side="right", fill="y", padx=(SP_0, SP_4), pady=SP_4)
+        self.notes_canvas.pack(side="left", fill="both", expand=True, padx=(SP_4, SP_0), pady=SP_4)
+
+        self.notes_inner = tk.Frame(self.notes_canvas, bg=BG_SURFACE_CARD)
+        self._notes_canvas_window = self.notes_canvas.create_window((0, 0), window=self.notes_inner, anchor="nw")
+        self._notes_policy_desc_labels: list[tk.Label] = []
+
+        def _on_inner_configure(_evt=None):
+            try:
+                self.notes_canvas.configure(scrollregion=self.notes_canvas.bbox("all"))
+            except Exception:
+                pass
+
+        def _on_canvas_configure(evt):
+            try:
+                self.notes_canvas.itemconfigure(self._notes_canvas_window, width=evt.width)
+                wrap_w = max(scale_dpi(200), evt.width - scale_dpi(260))
+                for lbl in self._notes_policy_desc_labels:
+                    if lbl.winfo_exists():
+                        lbl.configure(wraplength=wrap_w)
+            except Exception:
+                pass
+
+        def _on_notes_wheel(evt):
+            try:
+                if self.notes_canvas.winfo_exists():
+                    self.notes_canvas.yview_scroll(int(-1 * (evt.delta / 120)), "units")
+            except Exception:
+                pass
+
+        def _bind_wheel(_evt=None):
+            self.notes_canvas.bind_all("<MouseWheel>", _on_notes_wheel)
+
+        def _unbind_wheel(_evt=None):
+            self.notes_canvas.unbind_all("<MouseWheel>")
+
+        self.notes_inner.bind("<Configure>", _on_inner_configure)
+        self.notes_canvas.bind("<Configure>", _on_canvas_configure)
+        self.notes_canvas.bind("<Enter>", _bind_wheel)
+        self.notes_canvas.bind("<Leave>", _unbind_wheel)
+
+        # Bagian 1: Kebijakan Akuntansi (grid 2 kolom label agar teks panjang membungkus)
+        tk.Label(
+            self.notes_inner,
+            text="1. Kebijakan Akuntansi Signifikan",
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD,
+            anchor="w",
+        ).pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
+
+        self.notes_policy_frame = tk.Frame(
+            self.notes_inner,
+            bg=BG_SURFACE_CARD,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+        )
+        self.notes_policy_frame.pack(fill="x", padx=SP_12, pady=(SP_0, SP_12))
+        self.notes_policy_frame.columnconfigure(0, minsize=scale_dpi(200))
+        self.notes_policy_frame.columnconfigure(1, weight=1)
+
+        # Bagian 2: Akun Material (Treeview: Kode, Uraian, Jumlah)
+        tk.Label(
+            self.notes_inner,
+            text="2. Rincian Akun Material",
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD,
+            anchor="w",
+        ).pack(fill="x", padx=SP_12, pady=(SP_0, SP_4))
+
+        self.tree_nt_material = self._create_financial_treeview(
+            self.notes_inner,
+            columns=(
+                ("code", "Kode", 100, 80, False, "w"),
+                ("name", "Uraian", 260, 160, True, "w"),
+                ("amount", "Jumlah", 180, 130, False, "e"),
+            ),
+            show_scrollbar=False,
+            pad=(SP_12, (SP_0, SP_12)),
+        )
+
+        # Bagian 3: Jurnal Koreksi & Penyesuaian
+        self.lbl_nt_adj_title = tk.Label(
+            self.notes_inner,
+            text="3. Jurnal Koreksi & Penyesuaian (0 transaksi tercatat)",
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD,
+            anchor="w",
+        )
+        self.lbl_nt_adj_title.pack(fill="x", padx=SP_12, pady=(SP_0, SP_4))
+
+        self.lbl_nt_adj_empty = tk.Label(
+            self.notes_inner,
+            text="Tidak ada jurnal penyesuaian khusus pada periode ini.",
+            font=font_px(FONT_SIZE_BODY),
+            fg=TEXT_SECONDARY,
+            bg=BG_SURFACE_CARD,
+            anchor="w",
+        )
+        self.lbl_nt_adj_empty.pack_forget()
+
+        self.tree_nt_adj = self._create_financial_treeview(
+            self.notes_inner,
+            columns=(
+                ("entry_no", "No. Jurnal", 140, 110, False, "w"),
+                ("entry_date", "Tanggal", 110, 95, False, "w"),
+                ("description", "Keterangan", 260, 160, True, "w"),
+                ("amount", "Nilai", 180, 130, False, "e"),
+            ),
+            show_scrollbar=False,
+            pad=(SP_12, (SP_0, SP_12)),
+        )
+
+        # Bagian 4: Uji Integritas Laporan
+        tk.Label(
+            self.notes_inner,
+            text="4. Hasil Uji Integritas Laporan",
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD,
+            anchor="w",
+        ).pack(fill="x", padx=SP_12, pady=(SP_0, SP_4))
+
+        self.tree_nt_integrity = self._create_financial_treeview(
+            self.notes_inner,
+            columns=(
+                ("check", "Pemeriksaan", 280, 180, True, "w"),
+                ("result", "Hasil", 180, 140, False, "w"),
+                ("discrepancy", "Selisih", 180, 130, False, "e"),
+            ),
+            show_scrollbar=False,
+            pad=(SP_12, (SP_0, SP_12)),
+        )
 
     # -------------------------------------------------------------------------
     # INITIALIZATION & DATA LOADING
@@ -868,270 +1400,165 @@ class ReportFinancialView(tk.Frame):
     def _render_balance_sheet(self):
         bs = self.report_data.get("balance_sheet")
         if not bs:
+            self.bs_status_banner.configure(bg=BG_SURFACE_CARD)
+            self.lbl_bs_status.configure(text="Menunggu Data Neraca", fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
+            self.lbl_bs_total_assets.configure(text=self._format_financial_amount(0.0))
+            self.lbl_bs_total_liab_eq.configure(text=self._format_financial_amount(0.0))
+            for tree in (self.tree_bs_assets, self.tree_bs_liab_eq):
+                self._populate_financial_treeview(
+                    tree,
+                    [],
+                    empty_title="Belum ada data neraca",
+                    empty_subtitle="Pilih tanggal cut-off lalu muat ulang data.",
+                )
             return
 
         is_bal = bs.get("is_balanced", False)
-        disc = float(bs.get("discrepancy", 0.0))
+        disc = float(bs.get("discrepancy", 0.0) or 0.0)
         as_of_str = bs.get("as_of_date", "")
 
         if is_bal:
+            self.bs_status_banner.configure(bg=BG_SUCCESS)
             self.lbl_bs_status.configure(
-                text=f"NERACA SEIMBANG: Total Aset == Total Liabilitas & Ekuitas (per {as_of_str})",
-                fg=COLOR_GREEN
+                text=f"Neraca Seimbang: Total Aset == Total Liabilitas & Ekuitas (per {as_of_str})",
+                fg=TEXT_SUCCESS,
+                bg=BG_SUCCESS,
             )
         else:
+            self.bs_status_banner.configure(bg=BG_ERROR)
             self.lbl_bs_status.configure(
-                text=f"NERACA TIDAK SEIMBANG! Selisih: {format_rupiah(disc)} (per {as_of_str})",
-                fg=COLOR_RED
+                text=f"Neraca Tidak Seimbang! Selisih: {self._format_financial_amount(disc)} (per {as_of_str})",
+                fg=TEXT_ERROR,
+                bg=BG_ERROR,
             )
 
-        # 1. Render Kolom Aset
-        assets = bs.get("assets", {})
-        cur_assets = assets.get("current_assets", [])
-        fix_assets = assets.get("fixed_assets", [])
+        asset_rows, liab_eq_rows = self._build_balance_sheet_rows(bs)
+        self._populate_financial_treeview(
+            self.tree_bs_assets,
+            asset_rows,
+            empty_title="Belum ada data neraca",
+            empty_subtitle="Pilih tanggal cut-off lalu muat ulang data.",
+        )
+        self._populate_financial_treeview(
+            self.tree_bs_liab_eq,
+            liab_eq_rows,
+            empty_title="Belum ada data neraca",
+            empty_subtitle="Pilih tanggal cut-off lalu muat ulang data.",
+        )
 
-        lines_a = []
-        lines_a.append("ASET LANCAR:")
-        lines_a.append("-" * 55)
-        for item in cur_assets:
-            net_amt = float(item.get("net_amount") if item.get("net_amount") is not None else (item.get("amount") or 0.0))
-            name_s = str(item.get("name") or "-")
-            lines_a.append(f"  {item.get('code') or '-'} - {name_s:<32} {format_rupiah(net_amt):>14}")
-        lines_a.append("." * 55)
-        lines_a.append(f"  Total Aset Lancar:{format_rupiah(float(assets.get('total_current_assets') or 0.0)):>37}\n")
-
-        lines_a.append("ASET TETAP (NETO):")
-        lines_a.append("-" * 55)
-        for item in fix_assets:
-            net_amt = float(item.get("net_amount") if item.get("net_amount") is not None else (item.get("amount") or 0.0))
-            name_s = str(item.get("name") or "-")
-            lines_a.append(f"  {item.get('code') or '-'} - {name_s:<32} {format_rupiah(net_amt):>14}")
-        lines_a.append("." * 55)
-        lines_a.append(f"  Total Aset Tetap Neto:{format_rupiah(float(assets.get('total_fixed_assets') or 0.0)):>33}\n")
-
-        lines_a.append("=" * 55)
-        lines_a.append(f"TOTAL ASET (AKTIVA):{format_rupiah(float(assets.get('total_assets') or 0.0)):>35}")
-        lines_a.append("=" * 55)
-
-        self._set_text_readonly(self.txt_bs_assets, "\n".join(lines_a))
-
-        # 2. Render Kolom Liabilitas & Ekuitas
-        liabs = bs.get("liabilities", {})
-        equity = bs.get("equity", {})
-
-        cur_liabs = liabs.get("current_liabilities", [])
-        long_liabs = liabs.get("long_term_liabilities", [])
-        eq_items = equity.get("items", [])
-
-        lines_l = []
-        lines_l.append("KEWAJIBAN JANGKA PENDEK:")
-        lines_l.append("-" * 55)
-        for item in cur_liabs:
-            name_s = str(item.get("name") or "-")
-            lines_l.append(f"  {item.get('code') or '-'} - {name_s:<32} {format_rupiah(float(item.get('amount') or 0.0)):>14}")
-        lines_l.append("." * 55)
-        lines_l.append(f"  Total Kewajiban Lancar:{format_rupiah(float(liabs.get('total_current_liabilities') or 0.0)):>32}\n")
-
-        if long_liabs:
-            lines_l.append("KEWAJIBAN JANGKA PANJANG:")
-            lines_l.append("-" * 55)
-            for item in long_liabs:
-                name_s = str(item.get("name") or "-")
-                lines_l.append(f"  {item.get('code') or '-'} - {name_s:<32} {format_rupiah(float(item.get('amount') or 0.0)):>14}")
-            lines_l.append("." * 55)
-            lines_l.append(f"  Total Kewajiban Jangka Panjang:{format_rupiah(float(liabs.get('total_long_term_liabilities') or 0.0)):>24}\n")
-
-        lines_l.append(f"TOTAL KEWAJIBAN:{format_rupiah(float(liabs.get('total_liabilities') or 0.0)):>39}\n")
-
-        lines_l.append("EKUITAS (MODAL PEMILIK):")
-        lines_l.append("-" * 55)
-        for item in eq_items:
-            net_amt = float(item.get("net_amount") if item.get("net_amount") is not None else (item.get("amount") or 0.0))
-            name_s = str(item.get("name") or "-")
-            lines_l.append(f"  {str(item.get('code') or '-'):<6} {name_s:<32} {format_rupiah(net_amt):>14}")
-        lines_l.append("." * 55)
-        lines_l.append(f"TOTAL EKUITAS:{format_rupiah(float(equity.get('total_equity') or 0.0)):>41}\n")
-
-        lines_l.append("=" * 55)
-        lines_l.append(f"TOTAL KEWAJIBAN & EKUITAS:{format_rupiah(float(bs.get('total_liabilities_and_equity') or 0.0)):>28}")
-        lines_l.append("=" * 55)
-
-        self._set_text_readonly(self.txt_bs_liab_eq, "\n".join(lines_l))
+        assets = bs.get("assets") or {}
+        self.lbl_bs_total_assets.configure(
+            text=self._format_financial_amount(float(assets.get("total_assets") or 0.0))
+        )
+        self.lbl_bs_total_liab_eq.configure(
+            text=self._format_financial_amount(float(bs.get("total_liabilities_and_equity") or 0.0))
+        )
 
     def _render_income_statement(self):
         pnl = self.report_data.get("income_statement")
         if not pnl:
+            self.badge_is_estimated.pack_forget()
+            self.banner_is_pending_eod.pack_forget()
+            self.banner_is_estimated.pack_forget()
+            self.lbl_is_footnote.pack_forget()
+            self._populate_financial_treeview(
+                self.tree_is,
+                [],
+                empty_title="Belum ada data laba rugi",
+                empty_subtitle="Pilih periode lalu muat ulang data.",
+            )
             return
 
         s_str = pnl.get("start_date", "")
         e_str = pnl.get("end_date", "")
         self.lbl_is_summary.configure(text=f"Laporan Laba Rugi Komprehensif Periode {s_str} s/d {e_str}")
 
-        is_estimated = pnl.get("is_costing_estimated", False)
+        pending_cnt = int(pnl.get("pending_eod_count", 0) or 0)
+        if pending_cnt > 0:
+            pending_amt = float(pnl.get("pending_eod_sales", 0.0) or 0.0)
+            self.lbl_banner_is_pending_eod.configure(
+                text=(
+                    f"Info: {pending_cnt} transaksi ({self._format_financial_amount(pending_amt)}) belum tutup hari (EOD). "
+                    "Penjualan POS & kas shift baru masuk Buku Besar (GL) setelah Tutup Hari."
+                )
+            )
+            self.banner_is_pending_eod.pack(fill="x", padx=SP_8, pady=(SP_0, SP_6), before=self.card_is)
+        else:
+            self.banner_is_pending_eod.pack_forget()
+
+        is_estimated = bool(pnl.get("is_costing_estimated", False))
         cutover_date = pnl.get("costing_cutover_date")
         cutover_str = cutover_date.strftime("%d/%m/%Y") if hasattr(cutover_date, "strftime") else str(cutover_date or "")
 
         if is_estimated:
             self.badge_is_estimated.pack(side="right", padx=(SP_8, SP_0))
             self.lbl_banner_is_estimated.configure(
-                text=f"PERINGATAN ESTIMASI HPP & LABA KOTOR:\n"
-                     f"Periode laporan mencakup transaksi sebelum implementasi sistem Moving Average Costing ({cutover_str}). "
-                     f"Nilai HPP dan Laba Kotor untuk transaksi historis dihitung menggunakan estimasi harga beli saat migrasi bootstrap."
+                text=(
+                    f"Peringatan Estimasi HPP & Laba Kotor: "
+                    f"Periode laporan mencakup transaksi sebelum implementasi sistem Moving Average Costing ({cutover_str}). "
+                    "Nilai HPP dan Laba Kotor untuk transaksi historis dihitung menggunakan estimasi harga beli saat migrasi bootstrap."
+                )
             )
             self.banner_is_estimated.pack(fill="x", padx=SP_8, pady=(SP_0, SP_6), before=self.card_is)
+            self.lbl_is_footnote.configure(
+                text=(
+                    "* Catatan: HPP dan Laba Kotor sebagian/seluruhnya mencakup transaksi historis "
+                    f"sebelum tanggal aktivasi costing ({cutover_str}) berbasis estimasi bootstrap."
+                )
+            )
+            self.lbl_is_footnote.pack(side="bottom", fill="x", padx=SP_12, pady=(SP_0, SP_8))
         else:
             self.badge_is_estimated.pack_forget()
             self.banner_is_estimated.pack_forget()
+            self.lbl_is_footnote.pack_forget()
 
-        lines = []
-        pending_cnt = int(pnl.get("pending_eod_count", 0) or 0)
-        if pending_cnt > 0:
-            pending_amt = float(pnl.get("pending_eod_sales", 0.0) or 0.0)
-            lines.append("!" * 65)
-            lines.append(f"[INFO: {pending_cnt} TRANSAKSI ({format_rupiah(pending_amt)}) BELUM TUTUP HARI (EOD)]")
-            lines.append("   Penjualan POS & kas shift baru masuk Buku Besar (GL) setelah Tutup Hari.")
-            lines.append("!" * 65 + "\n")
-        if is_estimated:
-            lines.append("=" * 65)
-            lines.append(f"[CATATAN ESTIMASI HPP - TRANSAKSI HISTORIS SEBELUM {cutover_str}]")
-            lines.append("   Nilai HPP dan Laba Kotor transaksi sebelum tanggal cutover dihitung")
-            lines.append("   menggunakan estimasi harga beli master produk saat migrasi sistem.")
-            lines.append("=" * 65 + "\n")
-
-        gross_sales = float(pnl.get("gross_sales") or 0.0)
-        deductions = pnl.get("sales_deductions") or {}
-        net_sales = float(pnl.get("net_sales") or 0.0)
-        cogs = float(pnl.get("cogs") or 0.0)
-        gross_profit = float(pnl.get("gross_profit") or 0.0)
-        op_expenses = pnl.get("operating_expenses") or {}
-        op_income = float(pnl.get("operating_income") or 0.0)
-        other_inc = pnl.get("other_income") or {}
-        other_exp = pnl.get("other_expenses") or {}
-        net_income = float(pnl.get("net_income") or 0.0)
-
-        lines.append("I. PENDAPATAN USAHA")
-        lines.append("-" * 65)
-        lines.append(f"  Penjualan Bruto (4101):{format_rupiah(gross_sales):>40}")
-        lines.append("  Dikurangi Potongan & Retur Penjualan:")
-        lines.append(f"    - Retur Penjualan (4102):{format_rupiah(float(deductions.get('sales_returns') or 0.0)):>36}")
-        lines.append(f"    - Diskon Penjualan (4103):{format_rupiah(float(deductions.get('sales_discounts') or 0.0)):>35}")
-        lines.append(f"    - Potongan Harga (4104):{format_rupiah(float(deductions.get('sales_allowance') or 0.0)):>37}")
-        lines.append("." * 65)
-        lines.append(f"  PENDAPATAN USAHA NETTO:{format_rupiah(net_sales):>39}\n")
-
-        hpp_header = "II. HARGA POKOK PENJUALAN (HPP)" + (" [ESTIMASI HISTORIS]" if is_estimated else "")
-        lines.append(hpp_header)
-        lines.append("-" * 65)
-        lines.append(f"  Harga Pokok Penjualan (5101):{format_rupiah(cogs):>34}")
-        lines.append("=" * 65)
-        gross_label = "  LABA KOTOR (GROSS PROFIT):"
-        if is_estimated:
-            lines.append(f"{gross_label}{format_rupiah(gross_profit):>34} *\n")
-        else:
-            lines.append(f"{gross_label}{format_rupiah(gross_profit):>36}\n")
-
-        lines.append("III. BEBAN OPERASIONAL USAHA")
-        lines.append("-" * 65)
-        for item in op_expenses.get("items", []):
-            name_s = str(item.get("name") or "-")
-            lines.append(f"  {item.get('code') or '-'} - {name_s:<32} {format_rupiah(float(item.get('amount') or 0.0)):>20}")
-        lines.append("." * 65)
-        lines.append(f"  Total Beban Usaha:{format_rupiah(float(op_expenses.get('total') or 0.0)):>44}\n")
-
-        lines.append("=" * 65)
-        lines.append(f"  LABA USAHA (OPERATING INCOME):{format_rupiah(op_income):>33}\n")
-
-        lines.append("IV. PENDAPATAN & (BEBAN) LAIN-LAIN")
-        lines.append("-" * 65)
-        lines.append(f"  Pendapatan Lain-lain (4201, 4202):{format_rupiah(float(other_inc.get('total') or 0.0)):>30}")
-        lines.append(f"  Beban Lain-lain (6104, 6201):{format_rupiah(float(other_exp.get('total') or 0.0)):>34}")
-        lines.append("=" * 65)
-        lines.append(f"  LABA / (RUGI) BERSIH TAHUN BERJALAN:{format_rupiah(net_income):>27}")
-        lines.append("=" * 65)
-
-        if is_estimated:
-            lines.append("")
-            lines.append("  * Catatan: HPP dan Laba Kotor sebagian/seluruhnya mencakup transaksi historis")
-            lines.append(f"    sebelum tanggal aktivasi costing ({cutover_str}) berbasis estimasi bootstrap.")
-
-        self._set_text_readonly(self.txt_is, "\n".join(lines))
+        self._populate_financial_treeview(
+            self.tree_is,
+            self._build_income_statement_rows(pnl),
+            empty_title="Belum ada data laba rugi",
+            empty_subtitle="Pilih periode lalu muat ulang data.",
+        )
 
     def _render_equity(self):
         eq = self.report_data.get("equity")
         if not eq:
+            self._populate_financial_treeview(
+                self.tree_eq,
+                [],
+                empty_title="Belum ada data perubahan ekuitas",
+                empty_subtitle="Pilih tahun buku lalu muat ulang data.",
+            )
             return
 
         year = eq.get("year", today_wib().year)
         self.lbl_eq_summary.configure(text=f"Laporan Perubahan Ekuitas Pemilik Tahun {year}")
-
-        beg_eq = float(eq.get("beginning_equity") or 0.0)
-        add_cap = float(eq.get("additional_capital") or 0.0)
-        net_inc = float(eq.get("net_income") or 0.0)
-        draws = float(eq.get("withdrawals") or 0.0)
-        end_eq = float(eq.get("ending_equity") or 0.0)
-
-        lines = []
-        lines.append(f"LAPORAN PERUBAHAN EKUITAS PEMILIK — TAHUN {year}")
-        lines.append("=" * 65)
-        lines.append(f"1. Modal Awal Pemilik (per 1 Januari {year}):{format_rupiah(beg_eq):>27}")
-        lines.append(f"2. (+) Tambahan Setoran Modal Tahun Berjalan:{format_rupiah(add_cap):>25}")
-        lines.append(f"3. (+/-) Laba / (Rugi) Bersih Tahun Berjalan:{format_rupiah(net_inc):>24}")
-        lines.append(f"4. (-) Pengambilan Prive / Bagi Laba Pemilik:{format_rupiah(-draws):>25}")
-        lines.append("=" * 65)
-        lines.append(f"5. MODAL AKHIR PEMILIK (per 31 Desember {year}):{format_rupiah(end_eq):>22}")
-        lines.append("=" * 65)
-        lines.append("\nCatatan Invarian:")
-        lines.append("• Modal Akhir WAJIB sama persis dengan Total Ekuitas pada Neraca per 31 Desember.")
-        lines.append("• Akun Prive (3401) dan Pembagian Laba (3402) diperhitungkan sebagai pengurang modal.")
-
-        self._set_text_readonly(self.txt_eq, "\n".join(lines))
+        self._populate_financial_treeview(
+            self.tree_eq,
+            self._build_equity_rows(eq),
+            empty_title="Belum ada data perubahan ekuitas",
+            empty_subtitle="Pilih tahun buku lalu muat ulang data.",
+        )
 
     def _render_cash_flow(self):
         cf = self.report_data.get("cash_flow")
         if not cf:
+            self._populate_financial_treeview(
+                self.tree_cf,
+                [],
+                empty_title="Belum ada data arus kas",
+                empty_subtitle="Pilih periode lalu muat ulang data.",
+            )
             return
 
         s_str = cf.get("start_date", "")
         e_str = cf.get("end_date", "")
         self.lbl_cf_summary.configure(text=f"Laporan Arus Kas (Metode Langsung) Periode {s_str} s/d {e_str}")
-
-        beg_cash = float(cf.get("beginning_cash") or 0.0)
-        op = cf.get("operating_activities") or {}
-        inv = cf.get("investing_activities") or {}
-        fin = cf.get("financing_activities") or {}
-        net_change = float(cf.get("net_change_in_cash") or 0.0)
-        end_cash = float(cf.get("ending_cash") or 0.0)
-
-        lines = []
-        lines.append(f"SALDO KAS & SETARA KAS AWAL PERIODE:{format_rupiah(beg_cash):>28}\n")
-
-        lines.append("I. ARUS KAS DARI AKTIVITAS OPERASI")
-        lines.append("-" * 65)
-        lines.append(f"  Penerimaan Kas dari Pelanggan (Penjualan / AR):{format_rupiah(float(op.get('cash_from_sales') or 0.0)):>17}")
-        lines.append(f"  Pembayaran Kas ke Pemasok & Persediaan (AP/PB):{format_rupiah(-float(op.get('cash_for_suppliers') or 0.0)):>17}")
-        lines.append(f"  Pengembalian Kas Retur Penjualan:{format_rupiah(-float(op.get('cash_for_refunds') or 0.0)):>30}")
-        lines.append(f"  Pengeluaran Kas Operasional & Beban Usaha:{format_rupiah(-float(op.get('cash_for_operations') or 0.0)):>22}")
-        lines.append("." * 65)
-        lines.append(f"  Arus Kas Bersih dari Aktivitas Operasi:{format_rupiah(float(op.get('net_cash') or 0.0)):>24}\n")
-
-        lines.append("II. ARUS KAS DARI AKTIVITAS INVESTASI")
-        lines.append("-" * 65)
-        lines.append(f"  Perolehan / Pembelian Peralatan & Aset Tetap:{format_rupiah(-float(inv.get('equipment_purchase') or 0.0)):>18}")
-        lines.append("." * 65)
-        lines.append(f"  Arus Kas Bersih dari Aktivitas Investasi:{format_rupiah(float(inv.get('net_cash') or 0.0)):>23}\n")
-
-        lines.append("III. ARUS KAS DARI AKTIVITAS PENDANAAN")
-        lines.append("-" * 65)
-        lines.append(f"  Setoran Modal / Prive / Pinjaman Bank:{format_rupiah(float(fin.get('net_cash') or 0.0)):>26}")
-        lines.append("." * 65)
-        lines.append(f"  Arus Kas Bersih dari Aktivitas Pendanaan:{format_rupiah(float(fin.get('net_cash') or 0.0)):>23}\n")
-
-        lines.append("=" * 65)
-        lines.append(f"KENAIKAN / (PENURUNAN) BERSIH KAS:{format_rupiah(net_change):>30}")
-        lines.append(f"SALDO KAS & SETARA KAS AKHIR PERIODE:{format_rupiah(end_cash):>27}")
-        lines.append("=" * 65)
-
-        self._set_text_readonly(self.txt_cf, "\n".join(lines))
+        self._populate_financial_treeview(
+            self.tree_cf,
+            self._build_cash_flow_rows(cf),
+            empty_title="Belum ada data arus kas",
+            empty_subtitle="Pilih periode lalu muat ulang data.",
+        )
 
     def _render_trial_balance(self):
         tb = self.report_data.get("trial_balance")
@@ -1181,70 +1608,95 @@ class ReportFinancialView(tk.Frame):
         )
 
     def _render_notes(self):
+        for child in self.notes_policy_frame.winfo_children():
+            child.destroy()
+        self._notes_policy_desc_labels = []
+
         nt = self.report_data.get("notes")
         if not nt:
+            self.lbl_nt_adj_title.configure(text="3. Jurnal Koreksi & Penyesuaian (0 transaksi tercatat)")
+            self.lbl_nt_adj_empty.pack_forget()
+            self._populate_financial_treeview(self.tree_nt_material, [], auto_height=True)
+            self._populate_financial_treeview(self.tree_nt_adj, [], auto_height=True)
+            self._populate_financial_treeview(self.tree_nt_integrity, [], auto_height=True)
             return
 
-        lines = []
-        lines.append("CATATAN ATAS LAPORAN KEUANGAN (CALK)")
-        lines.append("=" * 65)
+        # 1. Kebijakan Akuntansi (grid label 2 kolom membungkus)
+        tk.Label(
+            self.notes_policy_frame,
+            text="Uraian",
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_STATUS_BAR,
+            anchor="w",
+            padx=SP_12,
+            pady=SP_6,
+        ).grid(row=0, column=0, sticky="nsew")
+        tk.Label(
+            self.notes_policy_frame,
+            text="Keterangan",
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_STATUS_BAR,
+            anchor="w",
+            padx=SP_12,
+            pady=SP_6,
+        ).grid(row=0, column=1, sticky="nsew")
 
-        # 1. Kebijakan
-        pol = nt.get("policies") or {}
-        lines.append("1. KEBIJAKAN AKUNTANSI SIGNIFIKAN:")
-        lines.append(f"   • Standar Penyusunan : {pol.get('accounting_standard', pol.get('standard', 'Standar Akuntansi Ritel'))}")
-        lines.append(f"   • Metode Valuasi HPP : {pol.get('costing_method', 'Moving Average')}")
-        cutover_note = nt.get("costing_bootstrap_note") or pol.get("costing_bootstrap_note")
-        if cutover_note:
-            lines.append(f"   • Transisi Costing   : {cutover_note}")
-        lines.append(f"   • Sistem Inventaris  : {pol.get('inventory_system', 'Perpetual')}")
-        lines.append(f"   • Pengakuan Omset    : {pol.get('revenue_recognition', 'Akrual Ritel')}\n")
+        wrap_w = max(scale_dpi(260), self.notes_canvas.winfo_width() - scale_dpi(260))
+        for r_idx, (label_txt, desc_txt) in enumerate(self._build_notes_policy_rows(nt), start=1):
+            tk.Label(
+                self.notes_policy_frame,
+                text=label_txt,
+                font=font_px(FONT_SIZE_BODY, "bold"),
+                fg=TEXT_PRIMARY,
+                bg=BG_SURFACE_CARD,
+                anchor="nw",
+                padx=SP_12,
+                pady=SP_6,
+            ).grid(row=r_idx, column=0, sticky="nsew")
+            lbl_desc = tk.Label(
+                self.notes_policy_frame,
+                text=desc_txt,
+                font=font_px(FONT_SIZE_BODY),
+                fg=TEXT_PRIMARY,
+                bg=BG_SURFACE_CARD,
+                anchor="nw",
+                justify="left",
+                wraplength=wrap_w,
+                padx=SP_12,
+                pady=SP_6,
+            )
+            lbl_desc.grid(row=r_idx, column=1, sticky="nsew")
+            self._notes_policy_desc_labels.append(lbl_desc)
 
-        # 2. Rincian Akun Material (sesuaikan dengan skema financial_report_service)
-        lines.append("2. RINCIAN AKUN MATERIAL:")
-        cash = nt.get("cash_and_equivalents") or {}
-        cash_items = cash.get("items") if cash.get("items") is not None else (cash.get("details") or [])
-        lines.append(f"   A. Kas & Setara Kas (Total: {format_rupiah(float(cash.get('total') or 0.0))})")
-        for item in cash_items:
-            lines.append(f"      - {item.get('code') or '-'} {item.get('name') or '-'}: {format_rupiah(float(item.get('balance') or 0.0))}")
+        # 2. Akun Material
+        material_rows = self._build_notes_material_rows(nt)
+        self._populate_financial_treeview(self.tree_nt_material, material_rows, auto_height=True)
 
-        ap = nt.get("accounts_payable") or {}
-        ap_amt = float(ap.get("total_amount") if ap.get("total_amount") is not None else (ap.get("total_outstanding") or 0.0))
-        ap_open = int(ap.get("open_invoices_count") if ap.get("open_invoices_count") is not None else (ap.get("count_open") or 0))
-        lines.append(f"\n   B. Utang Usaha (Total: {format_rupiah(ap_amt)})")
-        lines.append(f"      - Faktur Belum Lunas: {ap_open} dokumen")
-
-        ar = nt.get("accounts_receivable") or {}
-        ar_amt = float(ar.get("total_amount") if ar.get("total_amount") is not None else (ar.get("total_outstanding") or 0.0))
-        ar_open = int(ar.get("open_invoices_count") if ar.get("open_invoices_count") is not None else (ar.get("count_open") or 0))
-        lines.append(f"\n   C. Piutang Usaha (Total: {format_rupiah(ar_amt)})")
-        lines.append(f"      - Faktur Belum Lunas: {ar_open} dokumen")
-
-        inv = nt.get("inventory_valuation") or {}
-        inv_amt = float(inv.get("gl_inventory_balance") if inv.get("gl_inventory_balance") is not None else (inv.get("total_cost_value") or 0.0))
-        lines.append(f"\n   D. Nilai Persediaan Akhir: {format_rupiah(inv_amt)}")
-
-        # 3. Jurnal Koreksi
-        adjs = nt.get("adjustments_and_corrections") or []
-        lines.append(f"\n3. JURNAL KOREKSI & PENYESUAIAN ({len(adjs)} transaksi tercatat):")
-        if adjs:
-            for j in adjs[:10]:
-                adj_amt = float(j.get("amount") if j.get("amount") is not None else (j.get("total_debit") or 0.0))
-                lines.append(f"   • {j.get('entry_no')} ({j.get('entry_date')}): {j.get('description') or '-'} [D=K {format_rupiah(adj_amt)}]")
+        # 3. Jurnal Koreksi & Penyesuaian
+        adj_rows, adj_total = self._build_notes_adjustment_rows(nt)
+        if adj_total > 10:
+            self.lbl_nt_adj_title.configure(
+                text=f"3. Jurnal Koreksi & Penyesuaian (menampilkan 10 dari {adj_total} transaksi tercatat)"
+            )
         else:
-            lines.append("   - Tidak ada jurnal penyesuaian khusus pada periode ini.")
+            self.lbl_nt_adj_title.configure(
+                text=f"3. Jurnal Koreksi & Penyesuaian ({adj_total} transaksi tercatat)"
+            )
 
-        # 4. Integritas
-        integ = nt.get("integrity_checks") or {}
-        lines.append("\n4. HASIL UJI INTEGRITAS LAPORAN:")
-        lines.append(f"   • Keseimbangan Neraca (A = L + E)  : {'Lolos (Seimbang)' if integ.get('balance_sheet_balanced') else 'Terdapat Selisih'}")
-        lines.append(f"   • Selisih Neraca                   : {format_rupiah(float(integ.get('balance_sheet_discrepancy') or 0.0))}")
-        if "cash_flow_reconciled" in integ:
-            lines.append(f"   • Rekonsiliasi Arus Kas == Kas     : {'Lolos' if integ.get('cash_flow_reconciled') else 'Terdapat Selisih'}")
-        if "equity_reconciled" in integ:
-            lines.append(f"   • Rekonsiliasi Ekuitas == Neraca   : {'Lolos' if integ.get('equity_reconciled') else 'Terdapat Selisih'}")
+        if adj_rows:
+            self.lbl_nt_adj_empty.pack_forget()
+            self.tree_nt_adj.master.pack(fill="x", padx=SP_12, pady=(SP_0, SP_12), after=self.lbl_nt_adj_title)
+            self._populate_financial_treeview(self.tree_nt_adj, adj_rows, auto_height=True)
+        else:
+            self._populate_financial_treeview(self.tree_nt_adj, [], auto_height=True)
+            self.tree_nt_adj.master.pack_forget()
+            self.lbl_nt_adj_empty.pack(fill="x", padx=SP_12, pady=(SP_0, SP_12), after=self.lbl_nt_adj_title)
 
-        self._set_text_readonly(self.txt_notes, "\n".join(lines))
+        # 4. Uji Integritas
+        integrity_rows = self._build_notes_integrity_rows(nt)
+        self._populate_financial_treeview(self.tree_nt_integrity, integrity_rows, auto_height=True)
 
     # -------------------------------------------------------------------------
     # EXPORT XLSX & PRINT HTML

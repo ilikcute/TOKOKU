@@ -727,6 +727,21 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "aliases": ["sales_return_report", "report_sales_return_view"]
         }
     },
+    "report_promo_usage": {
+        "title": "Laporan Penggunaan Promosi (Penjualan Promosi)",
+        "icon": "",
+        "perm": ["report_sales"],
+        "category": "Laporan-laporan",
+        "tab": "report_promo_usage",
+        "action": "_open_report_promo_usage",
+        "view": {
+            "header_title": "LAPORAN PENGGUNAAN PROMOSI",
+            "module": "desktop.views.report_promo_usage_view",
+            "class_name": "ReportPromoUsageView",
+            "loader": "load_data",
+            "aliases": ["promo_usage_report", "report_promo"]
+        }
+    },
     "report_purchase_bpb": {
         "title": "Laporan Pembelian & Penerimaan Barang (BPB / LPB)",
         "icon": "",
@@ -1009,7 +1024,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
         "attr": "menu_reports",
         "label": "Laporan-laporan",
         "items": [
-            "report_sales", "report_sales_detail", "report_sales_items", "report_sales_return",
+            "report_sales", "report_sales_detail", "report_sales_items", "report_sales_return", "report_promo_usage",
             "report_purchase_bpb", "report_purchase_return",
             "report_accounting_ap", "report_accounting_ar", "report_tax",
             "report_stock_overview", "report_kkso",

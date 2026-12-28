@@ -31,7 +31,7 @@ from desktop.spacing import (
 from desktop.locale_id import (
     today_wib, now_wib, get_today_wib, parse_date_input
 )
-from desktop.api_client import api_client, run_in_background, ForbiddenError
+from desktop.api_client import api_client, non_blocking_busy, run_in_background, ForbiddenError
 from desktop.logger import get_logger
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_success,
@@ -450,12 +450,13 @@ class BatchScheduleModal(StandardModal):
             self._leave_conflict_uids = leave_uids
             self._apply_user_conflicts(conflicts)
 
-        run_in_background(
-            run_check,
-            on_done=lambda res: on_done(res, None),
-            on_error=lambda err: on_done(None, err),
-            root=self,
-        )
+        with non_blocking_busy():
+            run_in_background(
+                run_check,
+                on_done=lambda res: on_done(res, None),
+                on_error=lambda err: on_done(None, err),
+                root=self,
+            )
 
     def _apply_user_conflicts(self, conflicts: set):
         prev_conflicts = self._conflicting_uids

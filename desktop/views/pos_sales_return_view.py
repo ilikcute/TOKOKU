@@ -36,7 +36,7 @@ from desktop.design_system import (
     ds_search_entry,
 )
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.config import client_config
 from desktop.locale_id import is_decimal_unit
 from desktop.views.button_helper import (
@@ -331,7 +331,8 @@ class POSSalesReturnView(tk.Frame):
             self.lbl_trx_meta.configure(text=f"Gagal memuat transaksi: {err}", fg=COLOR_RED)
             messagebox.showerror("Gagal", str(err), parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _render_transaction_details(self, trx):
         pt_red_orig = int(trx.get("points_redeemed") or 0)

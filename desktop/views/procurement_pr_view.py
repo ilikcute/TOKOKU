@@ -58,7 +58,7 @@ from desktop.design_system import (
     ds_filter_combobox,
     ds_filter_button,
 )
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog
 from desktop.views.datepicker_modal import DatePickerModal
@@ -624,7 +624,8 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                     if dlg.winfo_exists():
                         lbl_status.configure(text=f"Gagal memuat produk: {err}")
 
-                run_in_background(_fetch_supp_prods, on_done=_on_supp_prods_loaded, on_error=_on_supp_prods_err, root=dlg)
+                with non_blocking_busy():
+                    run_in_background(_fetch_supp_prods, on_done=_on_supp_prods_loaded, on_error=_on_supp_prods_err, root=dlg)
 
         def _toggle_check(pid):
             if pid in checked_states:

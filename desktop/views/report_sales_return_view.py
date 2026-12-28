@@ -237,33 +237,7 @@ class ReportSalesReturnView(tk.Frame):
         tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         tb.pack(fill="x")
 
-        # Row 1: Judul Modul & Tombol Aksi
-        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 4))
-
-        tk.Label(
-            tb_r1,
-            text="LAPORAN RETUR PENJUALAN KONSUMEN",
-            font=FONT_LABEL,
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE_CARD
-        ).pack(side="left")
-
-        create_btn_secondary(
-            tb_r1, text="Segarkan", command=self.load_data, size="sm"
-        ).pack(side="right")
-
-        btn_export_excel = create_btn_secondary(
-            tb_r1, text="Export Excel", command=self._export_excel, size="sm"
-        )
-        btn_export_excel.pack(side="right", padx=(0, SP_4))
-
-        btn_export_csv = create_btn_outline(
-            tb_r1, text="CSV", command=self._export_csv, size="sm"
-        )
-        btn_export_csv.pack(side="right", padx=(0, SP_4))
-
-        # Row 2: Filter Periode & Aksi
+        # Row 1: Filter Periode & Aksi (+ Ekspor rata kanan)
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
@@ -290,6 +264,16 @@ class ReportSalesReturnView(tk.Frame):
             act_box, create_btn_secondary, text="Reset", command=self._reset_filters,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
+
+        btn_export_excel = create_btn_secondary(
+            tb_r2, text="Export Excel", command=self._export_excel, size="sm"
+        )
+        btn_export_excel.pack(side="right", padx=(SP_4, 0))
+
+        btn_export_csv = create_btn_outline(
+            tb_r2, text="CSV", command=self._export_csv, size="sm"
+        )
+        btn_export_csv.pack(side="right", padx=(0, SP_4))
 
         # Row 3: Pencarian
         tb_r3 = tk.Frame(tb, bg=BG_SURFACE_CARD)

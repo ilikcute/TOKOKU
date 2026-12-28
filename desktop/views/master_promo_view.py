@@ -54,7 +54,7 @@ from desktop.design_system import (
     pack_filter_control,
     set_list_count_text,
 )
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.config import client_config
 from desktop.views.button_helper import (
     UIButton,
@@ -838,12 +838,13 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                                 all_prods.append(sm)
                     _render_product_matches(server_matches or [], search_q, auto_select)
 
-                run_in_background(
-                    lambda: api_client.search_products_light(query=search_q, limit=30) or [],
-                    on_done=_on_server_done,
-                    on_error=lambda err: _render_product_matches([], search_q, auto_select),
-                    root=dlg
-                )
+                with non_blocking_busy():
+                    run_in_background(
+                        lambda: api_client.search_products_light(query=search_q, limit=30) or [],
+                        on_done=_on_server_done,
+                        on_error=lambda err: _render_product_matches([], search_q, auto_select),
+                        root=dlg
+                    )
             else:
                 _render_product_matches([], q, auto_select)
 
@@ -918,12 +919,13 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                                 all_prods.append(sm)
                     _render_reward_matches(server_matches or [], search_q, auto_select)
 
-                run_in_background(
-                    lambda: api_client.search_products_light(query=search_q, limit=30) or [],
-                    on_done=_on_rew_server_done,
-                    on_error=lambda err: _render_reward_matches([], search_q, auto_select),
-                    root=dlg
-                )
+                with non_blocking_busy():
+                    run_in_background(
+                        lambda: api_client.search_products_light(query=search_q, limit=30) or [],
+                        on_done=_on_rew_server_done,
+                        on_error=lambda err: _render_reward_matches([], search_q, auto_select),
+                        root=dlg
+                    )
             else:
                 _render_reward_matches([], q, auto_select)
 
@@ -1138,7 +1140,8 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                         fg=TEXT_ERROR, bg=BG_ERROR
                     )
 
-                run_in_background(_sim_task, on_done=_sim_done, on_error=_sim_error, root=dlg)
+                with non_blocking_busy():
+                    run_in_background(_sim_task, on_done=_sim_done, on_error=_sim_error, root=dlg)
             except Exception:
                 pass
 

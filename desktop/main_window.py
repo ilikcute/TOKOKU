@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, font as tkfont
 import time
 from datetime import datetime
 import os
@@ -55,15 +55,17 @@ from desktop.styles import (
     TEXT_DARK, TEXT_PRIMARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BG_TEAL_TINT,
     is_widget_alive, scale_dpi,
-    TEXT_ERROR, BG_ERROR, COLOR_SUCCESS, BG_SUCCESS, COLOR_WARNING, BG_WARNING_LIGHT,
-    TEXT_EMERALD_LIGHT, BG_WARNING_CONTAINER, BG_ERROR_CONTAINER, BG_SUCCESS_LIGHT
-,
+    TEXT_ERROR, BG_ERROR, COLOR_SUCCESS, BG_SUCCESS, COLOR_WARNING, BG_WARNING, TEXT_WARNING, BG_WARNING_LIGHT,
+    TEXT_EMERALD_LIGHT, BG_WARNING_CONTAINER, BG_ERROR_CONTAINER, BG_SUCCESS_LIGHT,
     BG_INPUT_FIELD,
     BG_MODAL_CARD,
     BORDER_FOCUS,
     FONT_BODY,
     FONT_LABEL,
+    FONT_SIZE_BODY,
+    FONT_SIZE_CAPTION,
     TEXT_SECONDARY,
+    font_px,
 )
 from desktop.views.button_helper import (
     create_btn_dark, create_btn_success, create_btn_secondary, UIButton
@@ -71,7 +73,17 @@ from desktop.views.button_helper import (
 from desktop.locale_id import get_now_wib, format_date_id
 from desktop.config import client_config, save_client_config, update_client_config, SQLITE_DB_PATH
 from desktop.logger import get_logger
-from desktop.api_client import api_client, run_in_background, start_ui_pump, post_to_ui, set_ui_busy_handler, get_bg_submit_seq
+from desktop.api_client import (
+    api_client,
+    run_in_background,
+    non_blocking_busy,
+    get_active_ui_busy_title,
+    get_active_ui_busy_root,
+    start_ui_pump,
+    post_to_ui,
+    set_ui_busy_handler,
+    get_bg_submit_seq,
+)
 from desktop.views.login_dialog import LoginDialog
 from desktop.views.activation_dialog import ActivationDialog, check_license_status, DEVELOPER_PHONE
 
@@ -470,111 +482,275 @@ class MainWindow(tk.Tk):
         self.config(menu=self.menubar)
 
     # =========================================================================
-    # 2. TOP HEADER (Identitas Toko Dinamis dari Database MySQL)
+    # 2. TOP HEADER (Tiga Zona: Identitas Toko, Jam, Cabang & Status)
     # =========================================================================
-    def _build_header(self):
-        self.header = tk.Frame(self, bg=BG_HEADER_WHITE, padx=16, pady=4, relief="flat")
-        self.header.pack(fill="x", side="top")
+    def _attach_header_tooltip(self, widget, text_getter):
+        """Tooltip ringkas untuk header (muncul hanya bila text_getter() tidak kosong)."""
+        state = {"win": None}
 
-        # Left Info: Store Logo + Store Name, Address, Telp (Loaded dynamically from database)
+        def _hide(event=None):
+            tw = state.get("win")
+            if tw is not None:
+                try:
+                    tw.destroy()
+                except Exception:
+                    pass
+                state["win"] = None
+
+        def _show(event=None):
+            _hide()
+            try:
+                tip_text = text_getter()
+            except Exception:
+                tip_text = ""
+            if not tip_text or not is_widget_alive(widget):
+                return
+            try:
+                tw = tk.Toplevel(widget)
+                tw.overrideredirect(True)
+                tw.attributes("-topmost", True)
+                x = widget.winfo_rootx() + scale_dpi(8)
+                y = widget.winfo_rooty() + widget.winfo_height() + scale_dpi(4)
+                lbl = tk.Label(
+                    tw, text=tip_text, font=font_px(FONT_SIZE_CAPTION),
+                    bg=TEXT_PRIMARY, fg=TEXT_ON_DARK,
+                    padx=scale_dpi(8), pady=scale_dpi(4),
+                    relief="flat", justify="left"
+                )
+                lbl.pack()
+                tw.update_idletasks()
+                sw = widget.winfo_screenwidth()
+                tw_w = tw.winfo_reqwidth()
+                if x + tw_w > sw - scale_dpi(8):
+                    x = max(scale_dpi(8), sw - tw_w - scale_dpi(8))
+                tw.geometry(f"+{x}+{y}")
+                state["win"] = tw
+            except Exception:
+                _hide()
+
+        widget.bind("<Enter>", _show, add="+")
+        widget.bind("<Leave>", _hide, add="+")
+        widget.bind("<Button-1>", _hide, add="+")
+        widget.bind("<Destroy>", _hide, add="+")
+
+    def _clean_store_field(self, value, prefixes):
+        text = str(value or "").strip()
+        for prefix in prefixes:
+            if text.lower().startswith(prefix.lower()):
+                text = text[len(prefix):].strip()
+        return text
+
+    def _set_store_identity(self, name=None, address=None, phone=None):
+        """Perbarui identitas toko satu baris (nama, alamat + telepon) dengan elipsis & tooltip."""
+        if name is not None:
+            self._store_title_full = str(name).strip()
+        if address is not None:
+            self._store_addr_full = self._clean_store_field(address, ("Alamat:",))
+        if phone is not None:
+            self._store_phone_full = self._clean_store_field(phone, ("Telp:", "Telp."))
+
+        if hasattr(self, "lbl_store_phone") and is_widget_alive(self.lbl_store_phone):
+            self.lbl_store_phone.configure(text=self._store_phone_full)
+        self._refresh_store_identity_elision()
+
+    def _elide_text(self, text, font_spec, max_width_px):
+        if not text:
+            return "", False
+        if max_width_px <= scale_dpi(16):
+            return "…", True
+        try:
+            f = tkfont.Font(font=font_spec)
+            if f.measure(text) <= max_width_px:
+                return text, False
+            ellipsis = "…"
+            lo, hi = 0, len(text)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if f.measure(text[:mid].rstrip() + ellipsis) <= max_width_px:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            return (text[:lo].rstrip() + ellipsis) if lo > 0 else ellipsis, True
+        except Exception:
+            return text, False
+
+    def _refresh_store_identity_elision(self, event=None):
+        if not hasattr(self, "lbl_store_title") or not is_widget_alive(self.lbl_store_title):
+            return
+        if not hasattr(self, "lbl_store_addr") or not is_widget_alive(self.lbl_store_addr):
+            return
+
+        title_full = getattr(self, "_store_title_full", "")
+        addr_part = getattr(self, "_store_addr_full", "")
+        phone_part = getattr(self, "_store_phone_full", "")
+        parts = [p for p in (addr_part, phone_part) if p and p != "-"]
+        contact_full = " • ".join(parts) if parts else "-"
+        self._store_contact_full = contact_full
+
+        avail_w = 0
+        if hasattr(self, "info_frame") and is_widget_alive(self.info_frame):
+            avail_w = self.info_frame.winfo_width()
+        if avail_w <= 1 and hasattr(self, "store_header_box") and is_widget_alive(self.store_header_box):
+            box_w = self.store_header_box.winfo_width()
+            logo_w = 0
+            if hasattr(self, "lbl_store_logo") and is_widget_alive(self.lbl_store_logo) and self.lbl_store_logo.winfo_manager():
+                logo_w = self.lbl_store_logo.winfo_width() + scale_dpi(8)
+            avail_w = max(0, box_w - logo_w)
+
+        if avail_w <= 1:
+            self._store_title_truncated = False
+            self._store_addr_truncated = False
+            self.lbl_store_title.configure(text=title_full)
+            self.lbl_store_addr.configure(text=contact_full)
+            return
+
+        safe_w = max(scale_dpi(24), avail_w - scale_dpi(4))
+        t_disp, t_trunc = self._elide_text(title_full, font_px(16, "bold"), safe_w)
+        c_disp, c_trunc = self._elide_text(contact_full, font_px(12), safe_w)
+        self._store_title_truncated = t_trunc
+        self._store_addr_truncated = c_trunc
+        self.lbl_store_title.configure(text=t_disp)
+        self.lbl_store_addr.configure(text=c_disp)
+
+    def _build_header(self):
+        pad_x = scale_dpi(16)
+        pad_y = scale_dpi(8)
+        gap = scale_dpi(8)
+
+        self.header = tk.Frame(self, bg=BG_HEADER_WHITE, height=scale_dpi(72), relief="flat")
+        self.header.pack(fill="x", side="top")
+        self.header.grid_propagate(False)
+        self.header.grid_rowconfigure(0, weight=1)
+        self.header.grid_columnconfigure(0, weight=1, minsize=scale_dpi(180))
+        self.header.grid_columnconfigure(1, weight=0)
+        self.header.grid_columnconfigure(2, weight=0)
+
+        # Zona 1 — Kiri (melebar): logo opsional + nama toko (16 bold) + alamat & telepon satu baris (12)
         self.store_header_box = tk.Frame(self.header, bg=BG_HEADER_WHITE)
-        self.store_header_box.pack(side="left", fill="y")
+        self.store_header_box.grid(row=0, column=0, sticky="ew", padx=(pad_x, gap), pady=pad_y)
 
         self.lbl_store_logo = tk.Label(self.store_header_box, bg=BG_HEADER_WHITE)
 
         self.info_frame = tk.Frame(self.store_header_box, bg=BG_HEADER_WHITE)
-        self.info_frame.pack(side="left", fill="y")
+        self.info_frame.pack(side="left", fill="x", expand=True)
+
+        self._store_title_full = "EMS SOFT"
+        self._store_addr_full = "GRIYA BERINGIN ASRI BLOCK E, NO 29 RT 02 RW 13 SEMARANG"
+        self._store_phone_full = "082243311441"
+        self._store_contact_full = f"{self._store_addr_full} • {self._store_phone_full}"
+        self._store_title_truncated = False
+        self._store_addr_truncated = False
 
         self.lbl_store_title = tk.Label(
-            self.info_frame, text="EMS SOFT",
-            font=FONT_SUBTITLE, fg=COLOR_STORE_TITLE, bg=BG_HEADER_WHITE
+            self.info_frame, text=self._store_title_full,
+            font=font_px(16, "bold"), fg=TEXT_PRIMARY, bg=BG_HEADER_WHITE, anchor="w"
         )
-        self.lbl_store_title.pack(anchor="w")
+        self.lbl_store_title.pack(fill="x", anchor="w")
 
         self.lbl_store_addr = tk.Label(
-            self.info_frame, text="GRIYA BERINGIN ASRI BLOCK E, NO 29 RT 02 RW 13 SEMARANG",
-            font=FONT_MICRO, fg=COLOR_STORE_ADDR, bg=BG_HEADER_WHITE
+            self.info_frame, text=self._store_contact_full,
+            font=font_px(12), fg=TEXT_SECONDARY, bg=BG_HEADER_WHITE, anchor="w"
         )
-        self.lbl_store_addr.pack(anchor="w")
+        self.lbl_store_addr.pack(fill="x", anchor="w")
 
+        # Kompatibilitas atribut lama (tidak di-pack karena digabung satu baris dengan alamat)
         self.lbl_store_phone = tk.Label(
-            self.info_frame, text="Telp. 082243311441",
-            font=FONT_MICRO, fg=COLOR_STORE_PHONE, bg=BG_HEADER_WHITE
+            self.info_frame, text=self._store_phone_full,
+            font=font_px(12), fg=TEXT_SECONDARY, bg=BG_HEADER_WHITE
         )
-        self.lbl_store_phone.pack(anchor="w")
 
-        # Center Header: Live Date & Large Digital Clock (Persis di Tengah Header)
+        self.info_frame.bind("<Configure>", self._refresh_store_identity_elision, add="+")
+        self._attach_header_tooltip(
+            self.lbl_store_title,
+            lambda: self._store_title_full if getattr(self, "_store_title_truncated", False) else ""
+        )
+        self._attach_header_tooltip(
+            self.lbl_store_addr,
+            lambda: self._store_contact_full if getattr(self, "_store_addr_truncated", False) else ""
+        )
+
+        # Zona 2 — Tengah: jam (20 bold) & tanggal (12), di kolom grid agar tidak pernah bertumpuk
+        now_wib = get_now_wib()
         center_clock_box = tk.Frame(self.header, bg=BG_HEADER_WHITE)
-        center_clock_box.place(relx=0.5, rely=0.5, anchor="center")
+        center_clock_box.grid(row=0, column=1, padx=pad_x, pady=pad_y)
 
         self.lbl_clock_time = tk.Label(
-            center_clock_box, text=datetime.now().strftime("%H:%M:%S") + " WIB",
-            font=FONT_SUBTITLE, fg=BG_SIDEBAR_TEAL, bg=BG_HEADER_WHITE
+            center_clock_box, text=f"{now_wib.strftime('%H.%M.%S')} WIB",
+            font=font_px(20, "bold"), fg=TEXT_PRIMARY, bg=BG_HEADER_WHITE
         )
         self.lbl_clock_time.pack(anchor="center")
 
         self.lbl_clock_date = tk.Label(
-            center_clock_box, text=datetime.now().strftime("%d-%m-%Y"),
-            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_HEADER_WHITE
+            center_clock_box, text=format_date_id(now_wib),
+            font=font_px(12), fg=TEXT_SECONDARY, bg=BG_HEADER_WHITE
         )
         self.lbl_clock_date.pack(anchor="center")
 
-        # Right Header: Store Selector & Badges (Uniform borderless grid)
+        # Zona 3 — Kanan: Baris 1 (Cabang + Siaga 32px), Baris 2 (4 badge sejajar 24px, jarak 8px)
         right_frame = tk.Frame(self.header, bg=BG_HEADER_WHITE)
-        right_frame.pack(side="right", fill="y", padx=4)
+        right_frame.grid(row=0, column=2, sticky="e", padx=(gap, pad_x), pady=scale_dpi(4))
 
         store_box = tk.Frame(right_frame, bg=BG_HEADER_WHITE)
-        store_box.pack(anchor="e", pady=(0, 0))
+        store_box.pack(anchor="e")
+        store_box.grid_rowconfigure(0, minsize=scale_dpi(32))
 
-        # Shortcut Siaga [Ctrl+L] di Header Atas
-        self.btn_ticker_standby = UIButton(
-            store_box, text="Siaga [Ctrl+L]", font=FONT_LABEL,
-            bg=BG_WARNING_CONTAINER, fg=COLOR_WARNING, activebackground=BG_WARNING_LIGHT, activeforeground=COLOR_WARNING,
-            relief="flat", cursor="hand2", padx=4, pady=0,
+        tk.Label(
+            store_box, text="Cabang:", font=font_px(12), fg=TEXT_SECONDARY, bg=BG_HEADER_WHITE
+        ).grid(row=0, column=0, padx=(0, gap), sticky="w")
+
+        self.cb_store = ttk.Combobox(store_box, state="readonly", width=22, font=font_px(12))
+        self.cb_store.grid(row=0, column=1, padx=(0, gap), sticky="ew")
+        self.cb_store.bind("<<ComboboxSelected>>", self._on_store_change)
+        self._attach_header_tooltip(self.cb_store, lambda: self.cb_store.get() if is_widget_alive(self.cb_store) else "")
+
+        # Tombol Siaga [Ctrl+L]: secondary 32px (bukan badge kuning)
+        self.btn_ticker_standby = create_btn_secondary(
+            store_box, text="Siaga [Ctrl+L]", size="sm",
+            font=font_px(12, "bold"), padx=scale_dpi(10), pady=0,
             command=self.enter_standby_mode
         )
-        self.btn_ticker_standby.pack(side="left", padx=(0, 4))
+        self.btn_ticker_standby.grid(row=0, column=2, sticky="ns")
 
-        tk.Label(store_box, text="Cabang Toko:", font=FONT_LABEL, fg=TEXT_DARK, bg=BG_HEADER_WHITE).pack(side="left", padx=(0, 4))
-        self.cb_store = ttk.Combobox(store_box, state="readonly", width=22)
-        self.cb_store.pack(side="left", ipady=1)
-        self.cb_store.bind("<<ComboboxSelected>>", self._on_store_change)
+        # Baris 2: pengguna, station dan mode, shift, lisensi (tinggi 24px sejajar, jarak 8px)
+        badge_row = tk.Frame(right_frame, bg=BG_HEADER_WHITE)
+        badge_row.pack(anchor="e", pady=(scale_dpi(4), 0))
+        badge_row.grid_rowconfigure(0, minsize=scale_dpi(24))
 
-        # Uniform 2x2 Status Badge Grid (Rata, simetris, tanpa border)
-        badge_grid = tk.Frame(right_frame, bg=BG_HEADER_WHITE)
-        badge_grid.pack(anchor="e", fill="x")
+        badge_font = font_px(12, "bold")
+        badge_padx = scale_dpi(8)
 
-        badge_grid.columnconfigure(0, weight=1, uniform="status_badge")
-        badge_grid.columnconfigure(1, weight=1, uniform="status_badge")
-
-        # Row 0, Col 0: License Badge
-        self.lbl_license_badge = tk.Label(
-            badge_grid, text="Cek Lisensi...", font=FONT_LABEL,
-            fg=COLOR_WARNING, bg=BG_WARNING_CONTAINER, padx=4, pady=0, relief="flat"
-        )
-        self.lbl_license_badge.grid(row=0, column=0, padx=0, pady=0, sticky="nsew")
-
-        # Row 0, Col 1: Shift Badge
-        self.lbl_shift_badge = tk.Label(
-            badge_grid, text="Shift Ditutup", font=FONT_LABEL,
-            fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, padx=4, pady=0, relief="flat"
-        )
-        self.lbl_shift_badge.grid(row=0, column=1, padx=0, pady=0, sticky="nsew")
-
-        # Row 1, Col 0: User Aktif
         self.lbl_status_user = tk.Label(
-            badge_grid, text="USER : <NONE>", font=FONT_LABEL,
-            fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS, padx=4, pady=0, relief="flat"
+            badge_row, text="USER : <NONE>", font=badge_font,
+            fg=TEXT_SECONDARY, bg=BG_MAIN, padx=badge_padx, pady=0, relief="flat", bd=0
         )
-        self.lbl_status_user.grid(row=1, column=0, padx=0, pady=0, sticky="nsew")
+        self.lbl_status_user.grid(row=0, column=0, padx=(0, gap), sticky="ns")
 
-        # Row 1, Col 1: Station POS / Server
         station_name = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
         self.lbl_status_station = tk.Label(
-            badge_grid, text=f"{station_name} (Online)", font=FONT_LABEL,
-            fg=COLOR_PRIMARY, bg=BG_TEAL_TINT, padx=4, pady=0, relief="flat"
+            badge_row, text=f"{station_name} (Online)", font=badge_font,
+            fg=TEXT_PRIMARY, bg=BG_MAIN, padx=badge_padx, pady=0, relief="flat", bd=0
         )
-        self.lbl_status_station.grid(row=1, column=1, padx=0, pady=0, sticky="nsew")
+        self.lbl_status_station.grid(row=0, column=1, padx=(0, gap), sticky="ns")
+        self._attach_header_tooltip(
+            self.lbl_status_station,
+            lambda: "Mode Offline Lokal — klik untuk rekoneksi ke server" if getattr(api_client, "is_offline_mode", False) else ""
+        )
+
+        self.lbl_shift_badge = tk.Label(
+            badge_row, text="Shift Ditutup", font=badge_font,
+            fg=TEXT_WARNING, bg=BG_WARNING, padx=badge_padx, pady=0, relief="flat", bd=0
+        )
+        self.lbl_shift_badge.grid(row=0, column=2, padx=(0, gap), sticky="ns")
+        self._attach_header_tooltip(
+            self.lbl_shift_badge,
+            lambda: "Shift lintas hari — segera tutup shift" if (self.active_shift and self.active_shift.get("is_cross_day")) else ""
+        )
+
+        self.lbl_license_badge = tk.Label(
+            badge_row, text="Cek Lisensi...", font=badge_font,
+            fg=TEXT_SECONDARY, bg=BG_MAIN, padx=badge_padx, pady=0, relief="flat", bd=0
+        )
+        self.lbl_license_badge.grid(row=0, column=3, padx=0, sticky="ns")
 
         self._update_store_logo()
 
@@ -587,6 +763,7 @@ class MainWindow(tk.Tk):
         if not logo_data:
             self.lbl_store_logo.pack_forget()
             self._header_logo_img = None
+            self._refresh_store_identity_elision()
             return
 
         try:
@@ -595,18 +772,19 @@ class MainWindow(tk.Tk):
                 raw_b64 = raw_b64.split(",", 1)[1]
             img_bytes = base64.b64decode(raw_b64)
             img = Image.open(io.BytesIO(img_bytes))
-            # Proporsional tinggi maks 48px dan lebar maks 80px agar sejajar dengan 3 baris teks header
-            img.thumbnail((80, 48), Image.Resampling.LANCZOS)
+            # Proporsional tinggi maks 48px dan lebar maks 80px (terskala DPI)
+            img.thumbnail((scale_dpi(80), scale_dpi(48)), Image.Resampling.LANCZOS)
             self._header_logo_img = ImageTk.PhotoImage(img)
             self.lbl_store_logo.configure(image=self._header_logo_img)
             if hasattr(self, "info_frame") and self.info_frame.winfo_exists():
-                self.lbl_store_logo.pack(side="left", padx=(0, 8), before=self.info_frame, anchor="center")
+                self.lbl_store_logo.pack(side="left", padx=(0, scale_dpi(8)), before=self.info_frame, anchor="center")
             else:
-                self.lbl_store_logo.pack(side="left", padx=(0, 8), anchor="center")
+                self.lbl_store_logo.pack(side="left", padx=(0, scale_dpi(8)), anchor="center")
         except Exception as e:
             logger.warning(f"Gagal memuat logo toko di header: {e}")
             self.lbl_store_logo.pack_forget()
             self._header_logo_img = None
+        self._refresh_store_identity_elision()
 
     # =========================================================================
     # 2.5 FOOTER STATUS BAR (Ditiadakan: redundan dengan status header)
@@ -629,54 +807,43 @@ class MainWindow(tk.Tk):
 
         self.nav_buttons = {}  # Legacy stub dict untuk kompatibilitas test suite
 
-        # Content Topbar (Navigation bar when view is open)
+        # Content Topbar (48px: breadcrumb kiri; Segarkan [F5] & Kiosk [F11] secondary kanan)
         self.content_topbar = tk.Frame(
-            self.content_container, bg=BG_SURFACE_CARD, height=42,
+            self.content_container, bg=BG_SURFACE_CARD, height=scale_dpi(48),
             highlightthickness=1, highlightbackground=BORDER_DEFAULT
         )
         self.content_topbar.pack(fill="x", side="top")
+        self.content_topbar.pack_propagate(False)
 
-        self.btn_back_home = create_btn_dark(
+        self.btn_back_home = create_btn_secondary(
             self.content_topbar, text="⬅ Menu Utama (Dashboard)", size="sm", command=self.close_active_view
         )
         # Disembunyikan secara default; ditampilkan hanya saat membuka sub-view non-dashboard
 
         self.lbl_current_view_title = tk.Label(
-            self.content_topbar, text="Dashboard Utama", font=FONT_LABEL,
+            self.content_topbar, text="Dashboard Utama", font=font_px(FONT_SIZE_BODY, "bold"),
             fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         )
-        self.lbl_current_view_title.pack(side="left", padx=8, pady=4)
+        self.lbl_current_view_title.pack(side="left", padx=(scale_dpi(16), scale_dpi(8)))
 
-        # Tombol Toggle Kiosk Fullscreen di Kanan Topbar
-        self.btn_kiosk_toggle = create_btn_dark(
+        # Tombol Toggle Kiosk Fullscreen di Kanan Topbar (secondary)
+        self.btn_kiosk_toggle = create_btn_secondary(
             self.content_topbar, text="Kiosk [F11]", size="sm", command=self.toggle_kiosk_fullscreen
         )
-        self.btn_kiosk_toggle.pack(side="right", padx=(4, 8), pady=4)
+        self.btn_kiosk_toggle.pack(side="right", padx=(0, scale_dpi(16)))
 
-        refresh_wrap = tk.Frame(self.content_topbar, bg=BORDER_CONTROL, padx=1, pady=1)
-        refresh_wrap.pack(side="right", padx=(4, 4), pady=4)
         self.btn_topbar_refresh = create_btn_secondary(
-            refresh_wrap, text="Segarkan [F5]", size="sm", command=self._shortcut_f5_refresh,
-            relief="flat", bd=0, highlightthickness=0
+            self.content_topbar, text="Segarkan [F5]", size="sm", command=self._shortcut_f5_refresh
         )
-        self.btn_topbar_refresh.pack()
+        self.btn_topbar_refresh.pack(side="right", padx=(0, scale_dpi(8)))
 
         self.lbl_topbar_sync = tk.Label(
-            self.content_topbar, text="", font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
+            self.content_topbar, text="", font=font_px(FONT_SIZE_CAPTION), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
         )
-        self.lbl_topbar_sync.pack(side="right", padx=(4, 4), pady=4)
+        self.lbl_topbar_sync.pack(side="right", padx=(0, scale_dpi(12)))
 
-        # Indikator animasi loading ringan di topbar saat background fetch API aktif
-        self._topbar_busy_box = tk.Frame(self.content_topbar, bg=BG_SURFACE_CARD)
-        self.pb_topbar_busy = ttk.Progressbar(
-            self._topbar_busy_box, mode="indeterminate", length=scale_dpi(84)
-        )
-        self.pb_topbar_busy.pack(side="left", padx=(0, 4))
-        self.lbl_topbar_busy = tk.Label(
-            self._topbar_busy_box, text="Memuat data...", font=FONT_LABEL,
-            fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
-        )
-        self.lbl_topbar_busy.pack(side="left")
+        self._topbar_busy_box = None
+        self._active_busy_overlay = None
 
         # View Stack Container (Full Width 100%)
         self.view_stack = tk.Frame(self.content_container, bg=BG_MAIN_CANVAS)
@@ -705,7 +872,7 @@ class MainWindow(tk.Tk):
     def _update_clock(self):
         now_wib = get_now_wib()
         date_str = format_date_id(now_wib)
-        time_str = now_wib.strftime("%H:%M:%S")
+        time_str = now_wib.strftime("%H.%M.%S")
         self.lbl_clock_date.configure(text=date_str)
         self.lbl_clock_time.configure(text=f"{time_str} WIB")
         self.after(1000, self._update_clock)
@@ -882,42 +1049,52 @@ class MainWindow(tk.Tk):
     # =========================================================================
     # 6. VIEW NAVIGATION, LOADING FEEDBACK & SINGLETON MODALS
     # =========================================================================
-    def _on_global_ui_busy(self, is_busy: bool):
-        """Menampilkan/menyembunyikan animasi loading ringan di topbar saat request API UI berlangsung."""
-        if not is_widget_alive(self) or not hasattr(self, "_topbar_busy_box"):
-            return
-        timer = getattr(self, "_topbar_busy_timer", None)
-        if timer:
+    def _resolve_active_busy_window(self):
+        """Tentukan jendela aktif (laporan standalone, modal, atau jendela utama) untuk kartu LoadingOverlay."""
+        busy_root = get_active_ui_busy_root()
+        if is_widget_alive(busy_root):
             try:
-                self.after_cancel(timer)
+                top = busy_root.winfo_toplevel()
+                if is_widget_alive(top) and top.winfo_viewable():
+                    return top
             except Exception:
                 pass
-            self._topbar_busy_timer = None
+        try:
+            focused = self.focus_get()
+            if is_widget_alive(focused):
+                top = focused.winfo_toplevel()
+                if is_widget_alive(top):
+                    return top
+        except Exception:
+            pass
+        return self
 
+    def _on_global_ui_busy(self, is_busy: bool):
+        """Tampilkan kartu LoadingOverlay di tengah jendela aktif (delay 400ms, tampil minimal 500ms)."""
+        if not is_widget_alive(self):
+            return
         if is_busy:
-            def _show_busy():
-                self._topbar_busy_timer = None
-                if not is_widget_alive(self) or not is_widget_alive(self._topbar_busy_box):
-                    return
-                if not self._topbar_busy_box.winfo_ismapped():
-                    try:
-                        if is_widget_alive(self.lbl_topbar_sync) and self.lbl_topbar_sync.winfo_ismapped():
-                            self._topbar_busy_box.pack(side="right", padx=(4, 8), pady=4, before=self.lbl_topbar_sync)
-                        else:
-                            self._topbar_busy_box.pack(side="right", padx=(4, 8), pady=4)
-                        self.pb_topbar_busy.start(12)
-                    except Exception:
-                        pass
-
-            # Debounce 80ms agar request lokal ultra-cepat tidak menimbulkan kedipan visual
-            self._topbar_busy_timer = self.after(80, _show_busy)
+            target_win = self._resolve_active_busy_window()
+            if not is_widget_alive(target_win):
+                return
+            prev_ov = getattr(self, "_active_busy_overlay", None)
+            ov = getattr(target_win, "_global_loading_overlay", None)
+            if not is_widget_alive(ov):
+                ov = LoadingOverlay(target_win, bg=BG_MAIN_CANVAS)
+                target_win._global_loading_overlay = ov
+            if prev_ov is not None and prev_ov is not ov and is_widget_alive(prev_ov):
+                prev_ov.hide()
+            self._active_busy_overlay = ov
+            title = get_active_ui_busy_title() or "Memuat data..."
+            ov.show_delayed(title=title, subtitle="Mohon tunggu sebentar...", delay_ms=400)
         else:
-            if is_widget_alive(self._topbar_busy_box) and self._topbar_busy_box.winfo_ismapped():
-                try:
-                    self.pb_topbar_busy.stop()
-                    self._topbar_busy_box.pack_forget()
-                except Exception:
-                    pass
+            ov = getattr(self, "_active_busy_overlay", None)
+            if ov is None:
+                return
+            if is_widget_alive(ov):
+                ov.hide_delayed(min_visible_ms=500)
+            else:
+                self._active_busy_overlay = None
 
     def _set_busy_cursor(self, busy: bool):
         try:
@@ -1008,12 +1185,22 @@ class MainWindow(tk.Tk):
         if tab_name in ("dashboard",):
             # Selalu pack_forget tanpa syarat winfo_ismapped() agar tersembunyi juga sebelum window ter-map
             self.btn_back_home.pack_forget()
+            try:
+                self.lbl_current_view_title.pack_configure(padx=(scale_dpi(16), scale_dpi(8)))
+            except Exception:
+                pass
             return
         cmd = self.close_pos_view if tab_name == "pos" else self.close_active_view
         self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=cmd)
-        is_packed = bool(self.btn_back_home.winfo_manager()) if isinstance(self.btn_back_home, tk.Widget) else bool(self.btn_back_home.winfo_ismapped())
+        target = self.btn_back_home._geom_target() if hasattr(self.btn_back_home, "_geom_target") else None
+        geom_widget = target or self.btn_back_home
+        is_packed = bool(geom_widget.winfo_manager()) if isinstance(geom_widget, tk.Widget) else bool(geom_widget.winfo_ismapped())
         if not is_packed:
-            self.btn_back_home.pack(side="left", padx=(8, 4), pady=4, before=self.lbl_current_view_title)
+            self.btn_back_home.pack(side="left", padx=(scale_dpi(16), scale_dpi(8)), before=self.lbl_current_view_title)
+        try:
+            self.lbl_current_view_title.pack_configure(padx=(0, scale_dpi(8)))
+        except Exception:
+            pass
 
     def _activate_tab_view(self, tab_name, view, prev_view, t_nav_start, t_build_end, on_ready=None):
         # Keluarkan view latar dari manajer grid agar Tk hanya menghitung geometri halaman aktif
@@ -1080,7 +1267,7 @@ class MainWindow(tk.Tk):
                 if now_ts - last_load > 20:
                     view._last_nav_load_ts = now_ts
                     loader_fn()
-            self.set_topbar_sync_time(f"{datetime.now().strftime('%H:%M:%S')} WIB")
+            self.set_topbar_sync_time(f"{get_now_wib().strftime('%H.%M.%S')} WIB")
 
         if callable(on_ready):
             try:
@@ -1119,6 +1306,7 @@ class MainWindow(tk.Tk):
             "report_sales_detail": self._open_report_sales_detail,
             "report_sales_items": self._open_report_sales_items,
             "report_sales_return": self._open_report_sales_return,
+            "report_promo_usage": self._open_report_promo_usage,
             "report_purchase_bpb": self._open_report_purchase_bpb,
             "report_purchase_return": self._open_report_purchase_return,
             "report_financial": self._open_report_financial,
@@ -1238,7 +1426,8 @@ class MainWindow(tk.Tk):
     def set_topbar_sync_time(self, time_str: str = ""):
         """Mengatur teks waktu sinkronisasi/pembaruan data pada content topbar."""
         if hasattr(self, "lbl_topbar_sync") and self.lbl_topbar_sync.winfo_exists():
-            text = f"Diperbarui: {time_str}" if time_str else ""
+            normalized = str(time_str).replace(":", ".") if time_str else ""
+            text = f"Diperbarui: {normalized}" if normalized else ""
             self.lbl_topbar_sync.configure(text=text)
 
 
@@ -1499,7 +1688,7 @@ class MainWindow(tk.Tk):
                 active_view.refresh_shift_ui()
             elif hasattr(active_view, "refresh"):
                 active_view.refresh()
-            self.set_topbar_sync_time(f"{datetime.now().strftime('%H:%M:%S')} WIB")
+            self.set_topbar_sync_time(f"{get_now_wib().strftime('%H.%M.%S')} WIB")
 
     def _setup_idle_activity_listeners(self):
         """Mendaftarkan listener pergerakan/tombol untuk reset idle timer Mode Siaga."""
@@ -1645,17 +1834,17 @@ class MainWindow(tk.Tk):
             if lic["status"] == "ACTIVATED":
                 self.lbl_license_badge.configure(
                     text="Full Version",
-                    fg=COLOR_SUCCESS, bg=BG_SUCCESS_LIGHT
+                    fg=TEXT_SECONDARY, bg=BG_MAIN
                 )
             elif lic["status"] == "TRIAL":
                 self.lbl_license_badge.configure(
                     text=f"Trial: Sisa {lic['days_remaining']} Hari",
-                    fg=COLOR_WARNING, bg=BG_WARNING_CONTAINER
+                    fg=TEXT_WARNING, bg=BG_WARNING
                 )
             else:
                 self.lbl_license_badge.configure(
                     text=f"Trial Habis (Hub: {DEVELOPER_PHONE})",
-                    fg=TEXT_ERROR, bg=BG_ERROR_CONTAINER
+                    fg=TEXT_ERROR, bg=BG_ERROR
                 )
 
     def _on_login_success(self, user):
@@ -1941,12 +2130,12 @@ class MainWindow(tk.Tk):
                 u_role = self.current_user.get("role", "STAFF").upper()
                 self.lbl_status_user.configure(
                     text=f"{u_name} [{u_role}]",
-                    fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
+                    fg=TEXT_PRIMARY, bg=BG_MAIN
                 )
             else:
                 self.lbl_status_user.configure(
                     text="USER : <NONE>",
-                    fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS
+                    fg=TEXT_SECONDARY, bg=BG_MAIN
                 )
 
         self._update_offline_badge()
@@ -1957,13 +2146,13 @@ class MainWindow(tk.Tk):
         station = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
         if getattr(api_client, "is_offline_mode", False):
             self.lbl_status_station.configure(
-                text=f"{station} [OFFLINE LOKAL — KLIK REKONEKSI]",
-                fg=TEXT_ERROR,
-                bg=BG_ERROR,
+                text=f"{station} [OFFLINE LOKAL]",
+                fg=TEXT_WARNING,
+                bg=BG_WARNING,
                 cursor="hand2",
                 takefocus=1,
                 highlightthickness=1,
-                highlightcolor=TEXT_ERROR,
+                highlightcolor=TEXT_WARNING,
             )
             self.lbl_status_station.bind("<Return>", lambda e: self._reconnect_to_server())
             self.lbl_status_station.bind("<space>", lambda e: self._reconnect_to_server())
@@ -1971,8 +2160,8 @@ class MainWindow(tk.Tk):
         else:
             self.lbl_status_station.configure(
                 text=f"{station} (Online)",
-                fg=COLOR_PRIMARY,
-                bg=BG_TEAL_TINT,
+                fg=TEXT_PRIMARY,
+                bg=BG_MAIN,
                 cursor="",
                 takefocus=0,
                 highlightthickness=0,
@@ -2093,12 +2282,11 @@ class MainWindow(tk.Tk):
 
         def _on_profile_saved(updated_data):
             if updated_data.get("is_station_store", True):
-                if "name" in updated_data and hasattr(self, "lbl_store_title"):
-                    self.lbl_store_title.configure(text=updated_data["name"])
-                if "address" in updated_data and hasattr(self, "lbl_store_addr"):
-                    self.lbl_store_addr.configure(text=f"Alamat: {updated_data.get('address') or '-'}")
-                if "phone" in updated_data and hasattr(self, "lbl_store_phone"):
-                    self.lbl_store_phone.configure(text=f"Telp: {updated_data.get('phone') or '-'}")
+                self._set_store_identity(
+                    name=updated_data["name"] if "name" in updated_data else None,
+                    address=updated_data.get("address") if "address" in updated_data else None,
+                    phone=updated_data.get("phone") if "phone" in updated_data else None,
+                )
                 if "logo" in updated_data:
                     self._update_store_logo(updated_data.get("logo"))
             self._load_stores()
@@ -2112,12 +2300,11 @@ class MainWindow(tk.Tk):
         if not self._guard(feature_key="settings_receipt", deny_msg="Role akun Anda tidak memiliki hak akses ke Pengaturan Nota Struk!"):
             return
         def _on_receipt_template_saved(saved_data):
-            if hasattr(self, "lbl_store_title") and saved_data.get("store_name"):
-                self.lbl_store_title.configure(text=saved_data["store_name"])
-            if hasattr(self, "lbl_store_addr") and saved_data.get("header_address"):
-                self.lbl_store_addr.configure(text=f"Alamat: {saved_data['header_address']}")
-            if hasattr(self, "lbl_store_phone") and saved_data.get("header_phone"):
-                self.lbl_store_phone.configure(text=f"Telp: {saved_data['header_phone']}")
+            self._set_store_identity(
+                name=saved_data["store_name"] if saved_data.get("store_name") else None,
+                address=saved_data["header_address"] if saved_data.get("header_address") else None,
+                phone=saved_data["header_phone"] if saved_data.get("header_phone") else None,
+            )
 
         def _factory():
             from desktop.views.receipt_template_dialog import ReceiptTemplateDialog
@@ -2129,9 +2316,7 @@ class MainWindow(tk.Tk):
             return
 
         def _on_station_saved(saved_data):
-            if hasattr(self, "lbl_status_station"):
-                st_id = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
-                self.lbl_status_station.configure(text=f"Station: {st_id} | Server: Online")
+            self._update_offline_badge()
 
         def _factory():
             from desktop.views.station_config_dialog import StationConfigDialog
@@ -2228,7 +2413,8 @@ class MainWindow(tk.Tk):
                 return
             self.stores = stores
             vals = [f"{s['id']} - {s['name']}" for s in self.stores]
-            self.cb_store.configure(values=vals)
+            cb_w = max(22, min(max((len(v) for v in vals), default=22) + 2, 44))
+            self.cb_store.configure(values=vals, width=cb_w)
 
             cur_store_id = client_config.get("store_id", 1)
             selected_idx = next((i for i, s in enumerate(self.stores) if s["id"] == cur_store_id), 0)
@@ -2243,14 +2429,15 @@ class MainWindow(tk.Tk):
                 })
 
                 # SET HEADER SECARA DINAMIS DARI DATABASE!
-                self.lbl_store_title.configure(text=f"{selected_store['name'].upper()}")
-                if selected_store.get("address"):
-                    self.lbl_store_addr.configure(text=selected_store["address"].upper())
-                if selected_store.get("phone"):
-                    self.lbl_store_phone.configure(text=selected_store["phone"])
+                self._set_store_identity(
+                    name=f"{selected_store['name'].upper()}",
+                    address=selected_store["address"].upper() if selected_store.get("address") else "",
+                    phone=selected_store["phone"] if selected_store.get("phone") else "",
+                )
                 self._update_store_logo(selected_store.get("logo"))
 
-        run_in_background(_fetch, on_done=_update_ui, on_error=lambda e: None, root=self, channel="main:load_stores")
+        with non_blocking_busy():
+            run_in_background(_fetch, on_done=_update_ui, on_error=lambda e: None, root=self, channel="main:load_stores")
 
     def _on_store_change(self, event):
         selected_txt = self.cb_store.get()
@@ -2280,11 +2467,11 @@ class MainWindow(tk.Tk):
                     "store_logo": selected_store.get("logo"),
                     "qris_static_payload": selected_store.get("qris_static_payload"),
                 })
-                self.lbl_store_title.configure(text=f"{selected_store['name'].upper()}")
-                if selected_store.get("address"):
-                    self.lbl_store_addr.configure(text=selected_store["address"].upper())
-                if selected_store.get("phone"):
-                    self.lbl_store_phone.configure(text=selected_store["phone"])
+                self._set_store_identity(
+                    name=f"{selected_store['name'].upper()}",
+                    address=selected_store["address"].upper() if selected_store.get("address") else "",
+                    phone=selected_store["phone"] if selected_store.get("phone") else "",
+                )
                 self._update_store_logo(selected_store.get("logo"))
             update_client_config(updates)
 
@@ -2333,18 +2520,18 @@ class MainWindow(tk.Tk):
                 if self.active_shift.get("is_cross_day"):
                     days = self.active_shift.get("days_open", 1)
                     self.lbl_shift_badge.configure(
-                        text=f"Shift Lintas Hari (+{days}h) - Segera Tutup!",
+                        text=f"Shift Lintas Hari (+{days}h)",
                         fg=TEXT_ERROR, bg=BG_ERROR
                     )
                 else:
                     self.lbl_shift_badge.configure(
                         text=f"{self.active_shift['shift_number']} ({self.active_shift['register_no']})",
-                        fg=COLOR_SUCCESS, bg=BG_SUCCESS
+                        fg=TEXT_PRIMARY, bg=BG_MAIN
                     )
             elif isinstance(res, dict) and res.get("has_active_shift") is False:
                 # HANYA kosongkan active_shift jika server secara eksplisit mengonfirmasi has_active_shift == False
                 self.active_shift = None
-                self.lbl_shift_badge.configure(text="Shift Ditutup", fg=COLOR_WARNING, bg=BG_WARNING_LIGHT)
+                self.lbl_shift_badge.configure(text="Shift Ditutup", fg=TEXT_WARNING, bg=BG_WARNING)
             else:
                 # Respons error/tidak terduga (misal HTTP 500 error json): pertahankan active_shift yang sudah ada
                 self._update_statusbar_user()
@@ -2370,7 +2557,8 @@ class MainWindow(tk.Tk):
                 except Exception:
                     pass
 
-        run_in_background(_fetch, on_done=_update_ui, on_error=lambda e: _update_ui(None), root=self, channel="main:active_shift")
+        with non_blocking_busy():
+            run_in_background(_fetch, on_done=_update_ui, on_error=lambda e: _update_ui(None), root=self, channel="main:active_shift")
 
     def check_pending_eod_notification(self):
         """Memeriksa apakah ada hari operasional lampau yang belum Tutup Hari (EOD) dan menampilkan notifikasi."""
@@ -2427,7 +2615,8 @@ class MainWindow(tk.Tk):
             else:
                 messagebox.showwarning("Pemberitahuan Tutup Harian", "\n".join(msg_lines), parent=self)
 
-        run_in_background(_fetch, on_done=_on_done, on_error=lambda e: None, root=self, channel="main:pending_eod")
+        with non_blocking_busy():
+            run_in_background(_fetch, on_done=_on_done, on_error=lambda e: None, root=self, channel="main:pending_eod")
 
     def _open_period_closing_tab(self, sub_tab="eod"):
         if not self._guard():
@@ -2537,7 +2726,7 @@ class MainWindow(tk.Tk):
                 elif hasattr(rv, "load_summary_data"):
                     rv.load_summary_data()
             if is_widget_alive(lbl_sync):
-                lbl_sync.configure(text=f"Diperbarui: {datetime.now().strftime('%H:%M:%S')} WIB")
+                lbl_sync.configure(text=f"Diperbarui: {get_now_wib().strftime('%H.%M.%S')} WIB")
 
         btn_refresh = create_btn_secondary(
             topbar,
@@ -2549,7 +2738,7 @@ class MainWindow(tk.Tk):
 
         lbl_sync = tk.Label(
             topbar,
-            text=f"Diperbarui: {datetime.now().strftime('%H:%M:%S')} WIB",
+            text=f"Diperbarui: {get_now_wib().strftime('%H.%M.%S')} WIB",
             font=FONT_MICRO,
             fg=TEXT_PLACEHOLDER,
             bg=BG_HEADER_WHITE
@@ -2683,6 +2872,12 @@ class MainWindow(tk.Tk):
         from desktop.views.report_sales_return_view import ReportSalesReturnView
         self.open_standalone_report("report_sales_return", "LAPORAN RETUR PENJUALAN KONSUMEN", ReportSalesReturnView)
 
+    def _open_report_promo_usage(self):
+        if not self._guard(feature_key="report_promo_usage"):
+            return
+        from desktop.views.report_promo_usage_view import ReportPromoUsageView
+        return self.open_standalone_report("report_promo_usage", "LAPORAN PENGGUNAAN PROMOSI", ReportPromoUsageView)
+
     def _open_report_purchase_bpb(self):
         if not self._guard(feature_key="report_purchase_bpb"):
             return
@@ -2720,42 +2915,39 @@ class MainWindow(tk.Tk):
         self.open_standalone_report("report_accounting_ar", "BUKU PIUTANG DAGANG (ACCOUNTS RECEIVABLE)", AccountingARView)
 
     def _open_report_sales_summary(self):
-        """Membuka laporan penjualan kasir dengan mode Ringkasan per Nota."""
+        """Membuka laporan penjualan kasir standalone: Ringkasan per Nota."""
         if not self._guard(feature_key="report_sales"):
             return
         from desktop.views.report_sales_view import ReportSalesView
-        self.open_standalone_report(
+        return self.open_standalone_report(
             "report_sales",
-            "LAPORAN TRANSAKSI PENJUALAN KASIR (RINGKASAN PER NOTA)",
+            "LAPORAN PENJUALAN (RINGKASAN PER NOTA)",
             ReportSalesView,
             init_kwargs={"initial_mode": "summary"},
-            on_open_callback=lambda v: hasattr(v, "set_report_mode") and v.set_report_mode("summary")
         )
 
     def _open_report_sales_detail(self):
-        """Membuka laporan penjualan kasir dengan mode Detail per Nota (Rincian Produk)."""
+        """Membuka laporan penjualan kasir standalone: Detail per Nota (Rincian Produk)."""
         if not self._guard(feature_key="report_sales_detail"):
             return
         from desktop.views.report_sales_view import ReportSalesView
-        self.open_standalone_report(
-            "report_sales",
-            "LAPORAN TRANSAKSI PENJUALAN KASIR (DETAIL PER NOTA)",
+        return self.open_standalone_report(
+            "report_sales_detail",
+            "LAPORAN PENJUALAN (DETAIL PER NOTA)",
             ReportSalesView,
             init_kwargs={"initial_mode": "details"},
-            on_open_callback=lambda v: hasattr(v, "set_report_mode") and v.set_report_mode("details")
         )
 
     def _open_report_sales_items(self):
-        """Membuka laporan penjualan kasir dengan mode Rekap Penjualan per Items / Produk."""
+        """Membuka laporan penjualan kasir standalone: Rekap per Items / Produk."""
         if not self._guard(feature_key="report_sales_items"):
             return
         from desktop.views.report_sales_view import ReportSalesView
-        self.open_standalone_report(
-            "report_sales",
-            "LAPORAN TRANSAKSI PENJUALAN KASIR (REKAP PER PRODUK / SKU)",
+        return self.open_standalone_report(
+            "report_sales_items",
+            "LAPORAN PENJUALAN PER ITEMS / PRODUK",
             ReportSalesView,
             init_kwargs={"initial_mode": "items"},
-            on_open_callback=lambda v: hasattr(v, "set_report_mode") and v.set_report_mode("items")
         )
 
     def _open_report_product_abc(self):

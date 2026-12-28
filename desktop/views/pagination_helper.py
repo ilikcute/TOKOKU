@@ -11,6 +11,7 @@ from desktop.styles import (
     TEXT_PRIMARY,
     font_px,
 )
+from desktop.api_client import non_blocking_busy
 from desktop.views.button_helper import UIButton
 
 class TablePaginator:
@@ -176,8 +177,12 @@ class TablePaginator:
                 self.page_size = 25
 
         self.current_page = 1
+        self._emit_page_changed()
+
+    def _emit_page_changed(self):
         if self.on_page_changed:
-            self.on_page_changed()
+            with non_blocking_busy():
+                self.on_page_changed()
 
     def update_pagination(self, total_items):
         self.total_items = total_items
@@ -231,26 +236,22 @@ class TablePaginator:
     def go_first(self):
         if self.current_page != 1:
             self.current_page = 1
-            if self.on_page_changed:
-                self.on_page_changed()
+            self._emit_page_changed()
 
     def go_prev(self):
         if self.current_page > 1:
             self.current_page -= 1
-            if self.on_page_changed:
-                self.on_page_changed()
+            self._emit_page_changed()
 
     def go_next(self):
         if self.current_page < self.total_pages:
             self.current_page += 1
-            if self.on_page_changed:
-                self.on_page_changed()
+            self._emit_page_changed()
 
     def go_last(self):
         if self.current_page != self.total_pages:
             self.current_page = self.total_pages
-            if self.on_page_changed:
-                self.on_page_changed()
+            self._emit_page_changed()
 
     def set_loading(self, is_loading=True):
         """Menampilkan status loading dan menonaktifkan tombol navigasi sementara"""

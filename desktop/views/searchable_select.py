@@ -24,7 +24,7 @@ from desktop.styles import (
     scale_dpi,
 )
 from desktop.design_system import resolve_widget_bg
-from desktop.api_client import run_in_background
+from desktop.api_client import non_blocking_busy, run_in_background
 from desktop.logger import get_logger
 
 logger = get_logger("tokoku.gui.searchable_select")
@@ -480,7 +480,8 @@ class SearchableSelect(tk.Frame):
                     self._popup_listbox.insert("end", "  (Gagal memuat hasil dari server)")
                     self._popup_listbox.itemconfig("end", fg=TEXT_MUTED)
 
-            run_in_background(_remote_task, on_done=_on_remote_done, on_error=_on_remote_err, root=tk_root)
+            with non_blocking_busy():
+                run_in_background(_remote_task, on_done=_on_remote_done, on_error=_on_remote_err, root=tk_root)
 
     def _populate_listbox(self, items: List[Any]):
         self._filtered_items = list(items)

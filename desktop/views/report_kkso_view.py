@@ -34,7 +34,6 @@ from desktop.views.button_helper import (
     create_btn_secondary,
     create_btn_success,
     create_btn_outline,
-    create_btn_refresh,
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.design_system import ds_filter_combobox, ds_filter_label, ds_search_entry
@@ -89,39 +88,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
         tb.pack(fill="x", pady=(SP_0, SP_10))
 
-        # Row 1: Judul Modul & Tombol Aksi
-        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 4))
-
-        tk.Label(
-            tb_r1,
-            text="LAPORAN HASIL STOCK OPNAME (KKSO)",
-            font=FONT_LABEL,
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE_CARD
-        ).pack(side="left")
-
-        btn_refresh = create_btn_refresh(
-            tb_r1, command=self.load_sessions, size="sm"
-        )
-        btn_refresh.pack(side="right")
-
-        btn_print_ba = create_btn_secondary(
-            tb_r1, text="Cetak Berita Acara KKSO", size="sm", command=self._print_selected_session
-        )
-        btn_print_ba.pack(side="right", padx=(0, SP_4))
-
-        btn_open_recon = create_btn_primary(
-            tb_r1, text="Buka Detail / Rekonsiliasi", size="sm", command=self._open_selected_recon
-        )
-        btn_open_recon.pack(side="right", padx=(0, SP_4))
-
-        btn_history = create_btn_outline(
-            tb_r1, text="Riwayat Log Revisi", size="sm", command=self._open_selected_revisions
-        )
-        btn_history.pack(side="right", padx=(0, SP_4))
-
-        # Row 2: Filter Controls
+        # Row 1: Filter Controls (+ tombol aksi rata kanan)
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x")
 
@@ -129,7 +96,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         self.cb_status = ds_filter_combobox(
             tb_r2,
             values=["Semua Status", "FINALIZED (Selesai/Adjusted)", "DRAFT_RECONCILED (Draft Rekonsiliasi)", "IN_PROGRESS (Sedang Dihitung)"],
-            width=28,
+            width=22,
             command=lambda e: self._on_filter_changed()
         )
         self.cb_status.set("Semua Status")
@@ -137,10 +104,25 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
 
         ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(SP_4, SP_4))
         self.ent_search = ds_search_entry(
-            tb_r2, placeholder_text="No. KKSO / Petugas...", width=180,
+            tb_r2, placeholder_text="No. KKSO / Petugas...", width=150,
             command=self._on_filter_changed
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_12))
+
+        btn_print_ba = create_btn_secondary(
+            tb_r2, text="Cetak Berita Acara KKSO", size="sm", command=self._print_selected_session
+        )
+        btn_print_ba.pack(side="right", padx=(SP_4, 0))
+
+        btn_open_recon = create_btn_primary(
+            tb_r2, text="Buka Detail / Rekonsiliasi", size="sm", command=self._open_selected_recon
+        )
+        btn_open_recon.pack(side="right", padx=(SP_4, 0))
+
+        btn_history = create_btn_outline(
+            tb_r2, text="Riwayat Log Revisi", size="sm", command=self._open_selected_revisions
+        )
+        btn_history.pack(side="right")
 
         # 5. Treeview Table
         table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)

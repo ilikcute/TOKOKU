@@ -211,20 +211,6 @@ class ReportOwnerInsightsView(tk.Frame):
         top_inner = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         top_inner.pack(fill="x")
 
-        r1 = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(SP_0, SP_6))
-        tk.Label(
-            r1,
-            text="PUSAT KEPUTUSAN OWNER — TARGET, PROMO, JADWAL STAF & EFISIENSI BIAYA",
-            font=FONT_LABEL,
-            fg=COLOR_PRIMARY,
-            bg=BG_SURFACE_CARD,
-        ).pack(side="left")
-
-        create_btn_secondary(r1, text="Segarkan", size="sm", command=self._on_filter_changed).pack(side="right")
-        create_btn_outline(r1, text="Ekspor CSV Tab Ini", size="sm", command=self._export_active_tab_csv).pack(side="right", padx=(SP_0, SP_4))
-        create_btn_outline(r1, text="Kelola Promo", size="sm", command=self._open_promo_module).pack(side="right", padx=(SP_0, SP_4))
-
         r2 = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
         r2.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
@@ -252,8 +238,11 @@ class ReportOwnerInsightsView(tk.Frame):
         self.cb_year.set(str(today.year))
         self.cb_year.pack(side="left", padx=(SP_0, SP_12))
 
+        create_btn_outline(r2, text="Ekspor CSV Tab Ini", size="sm", command=self._export_active_tab_csv).pack(side="right")
+        create_btn_outline(r2, text="Kelola Promo", size="sm", command=self._open_promo_module).pack(side="right", padx=(SP_0, SP_4))
+
         self.lbl_status = tk.Label(r2, text="", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
-        self.lbl_status.pack(side="right")
+        self.lbl_status.pack(side="right", padx=(SP_0, SP_8))
 
         r3 = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
         r3.pack(fill="x")
@@ -497,7 +486,7 @@ class ReportOwnerInsightsView(tk.Frame):
         return s_str, e_str
 
     def load_data(self):
-        self.load_active_tab(force=True)
+        self._on_filter_changed()
 
     def load_active_tab(self, force=False):
         tab_idx = self.notebook.index(self.notebook.select())

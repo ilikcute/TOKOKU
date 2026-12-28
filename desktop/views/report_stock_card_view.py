@@ -46,7 +46,7 @@ from desktop.spacing import (
     SP_6,
     SP_8,
 )
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.locale_id import get_today_wib, get_now_wib, format_qty_display
@@ -428,7 +428,8 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
                 return
             self._dropdown_products = []
             self._populate_dropdown()
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _populate_dropdown(self):
         self._hide_dropdown()

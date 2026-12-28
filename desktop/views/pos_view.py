@@ -83,7 +83,7 @@ from desktop.design_system import (
 )
 from desktop.spacing import SP_8, SP_16, SP_24
 from desktop.views.modal_helper import StandardModal, ScrollableCardFrame
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.config import client_config, save_client_config
 from app.services.payment_gateway_adapter import build_qris_payload
 from desktop.views.receipt_dialog import ReceiptDialog, format_receipt_text
@@ -300,7 +300,8 @@ class ProductSearchModal(StandardModal):
             self.lbl_status.configure(text=f"Gagal mencari produk: {err}")
             messagebox.showerror("Gagal Mencari", f"Gagal mencari produk:\n{err}", parent=self)
 
-        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
+        with non_blocking_busy():
+            run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _choose_selected(self):
         selected = self.tree.selection()
@@ -697,12 +698,13 @@ class PromoDetailModal(StandardModal):
             on_done(p)
             return
         store_id = client_config.get("store_id", 1)
-        run_in_background(
-            lambda: api_client.scan_product(str(pid), store_id),
-            on_done=lambda res: is_widget_alive(self) and on_done(res),
-            on_error=lambda _err: is_widget_alive(self) and on_done(None),
-            root=self,
-        )
+        with non_blocking_busy():
+            run_in_background(
+                lambda: api_client.scan_product(str(pid), store_id),
+                on_done=lambda res: is_widget_alive(self) and on_done(res),
+                on_error=lambda _err: is_widget_alive(self) and on_done(None),
+                root=self,
+            )
 
     def _add_target_to_cart(self):
         pid = self.promo.get("product_id")
@@ -897,7 +899,8 @@ class POSView(tk.Frame):
         def _on_error(err):
             logger.warning(f"[POS Promo Auto-Poll] Gagal memperbarui promo di latar belakang: {err}")
 
-        run_in_background(_fetch, on_done=_done, on_error=_on_error, root=self)
+        with non_blocking_busy():
+            run_in_background(_fetch, on_done=_done, on_error=_on_error, root=self)
 
     def ensure_promo_polling(self):
         """Memastikan background polling promo berjalan jika POS sedang aktif."""
@@ -1936,7 +1939,8 @@ class POSView(tk.Frame):
             except Exception as e:
                 logger.error(f"[POS Reprint Error]: {e}")
 
-        run_in_background(_do_print, root=self)
+        with non_blocking_busy():
+            run_in_background(_do_print, root=self)
         if hasattr(self, "lbl_catalog_status"):
             self.lbl_catalog_status.configure(text="Struk terakhir berhasil dikirim ke printer thermal.")
 
@@ -2136,7 +2140,8 @@ class POSView(tk.Frame):
             # Lanjutkan antrean scan berikutnya
             self._process_scan_queue()
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _handle_scan_not_found(self, val, initial_qty=None):
         clean_num = val.replace(" ", "").replace("-", "")
@@ -2805,13 +2810,14 @@ class POSView(tk.Frame):
                     self.customers.append(cust)
                 self._apply_customer(cust, query, prev_cust)
 
-            run_in_background(
-                _bg_lookup,
-                on_done=_on_lookup_done,
-                on_error=lambda e: self._apply_customer(None, query, prev_cust),
-                root=self,
-                channel="pos:cust_lookup",
-            )
+            with non_blocking_busy():
+                run_in_background(
+                    _bg_lookup,
+                    on_done=_on_lookup_done,
+                    on_error=lambda e: self._apply_customer(None, query, prev_cust),
+                    root=self,
+                    channel="pos:cust_lookup",
+                )
         else:
             self._apply_customer(None, query, prev_cust)
 
@@ -3168,7 +3174,8 @@ class POSView(tk.Frame):
             if is_widget_alive(self) and order_id == getattr(self, "_active_qris_order_id", None):
                 self.show_scan_alert(f"QRIS server gagal dibuat: {err} (mode QR lokal)", is_warning=True)
 
-        run_in_background(_gen, on_done=_on_gen, on_error=_on_gen_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_gen, on_done=_on_gen, on_error=_on_gen_err, root=self)
 
     def _poll_qris_status(self):
         """Polling periodik status QRIS; otomatis checkout jika PAID."""
@@ -3226,7 +3233,8 @@ class POSView(tk.Frame):
                 is_warning=True
             )
 
-        run_in_background(_check, on_done=_on_result, on_error=_on_error, root=self)
+        with non_blocking_busy():
+            run_in_background(_check, on_done=_on_result, on_error=_on_error, root=self)
 
     def _stop_qris_polling(self):
         """Hentikan polling QRIS aktif."""
@@ -3322,7 +3330,8 @@ class POSView(tk.Frame):
                 if is_widget_alive(dlg) and is_widget_alive(note_lbl):
                     note_lbl.configure(text=f"Gagal sinkron QRIS server: {err} (mode QR lokal)", fg=COLOR_RED)
 
-            run_in_background(_gen_split, on_done=_on_split_gen, on_error=_on_split_err, root=dlg)
+            with non_blocking_busy():
+                run_in_background(_gen_split, on_done=_on_split_gen, on_error=_on_split_err, root=dlg)
 
     def _get_split_amount(self, method_code: str) -> float:
         if not hasattr(self, "split_entries") or method_code not in self.split_entries:
@@ -3594,7 +3603,8 @@ class POSView(tk.Frame):
             self.ppn_rate = env_rate
             self.price_includes_tax = env_inc
 
-        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
     def _sync_bogo_rewards(self):
         """
@@ -3988,7 +3998,8 @@ class POSView(tk.Frame):
         def _on_error(err):
             logger.warning(f"[POS Pricing Recalc] Gagal hitung pricing di server: {err}")
 
-        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
+        with non_blocking_busy():
+            run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _invalidate_checkout_key(self):
         """Membatalkan idempotency key aktif hanya saat terjadi mutasi riil keranjang oleh pengguna atau pembayaran selesai."""
@@ -4110,7 +4121,8 @@ class POSView(tk.Frame):
 
         def _do_load():
             self._catalog_timer = None
-            run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
+            with non_blocking_busy():
+                run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
 
         if not debounce:
             # Jalankan fetch secara langsung khusus pada unit test (mock) agar hasil terdeteksi seketika.
@@ -4485,12 +4497,13 @@ class POSView(tk.Frame):
                                 text=f"Transaksi {trx_no} SELESAI • Peringatan cetak struk: {msg_p}"
                             )
 
-                    run_in_background(
-                        _async_print,
-                        on_done=_on_print_done,
-                        on_error=lambda err: _on_print_done((False, str(err))),
-                        root=self,
-                    )
+                    with non_blocking_busy():
+                        run_in_background(
+                            _async_print,
+                            on_done=_on_print_done,
+                            on_error=lambda err: _on_print_done((False, str(err))),
+                            root=self,
+                        )
                     self.lbl_catalog_status.configure(
                         text=f"Transaksi {trx_no} SELESAI • Struk telah dikirim ke Printer Thermal"
                     )
@@ -4546,4 +4559,5 @@ class POSView(tk.Frame):
             self._reset_checkout_lock()
             self._schedule_server_preview_sync()
 
-        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
+        with non_blocking_busy():
+            run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)

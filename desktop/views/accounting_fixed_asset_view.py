@@ -45,7 +45,7 @@ from desktop.spacing import (
     SP_16,
 )
 from desktop.config import client_config
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.export_helper import export_treeview_to_excel
 from desktop.locale_id import format_rupiah, parse_rupiah_input, parse_date_input, today_wib, now_wib
 from desktop.thermal_printer import get_installed_windows_printers, print_fixed_asset_labels
@@ -325,7 +325,8 @@ class FixedAssetFormModal(StandardModal):
             self.cb_supplier.configure(values=vals)
             self.cb_supplier.set(vals[0])
 
-        run_in_background(_fetch, on_done=_done, on_error=lambda _: None, root=self)
+        with non_blocking_busy():
+            run_in_background(_fetch, on_done=_done, on_error=lambda _: None, root=self)
 
     def _fill_form(self):
         d = self.asset_data or {}
@@ -1492,7 +1493,8 @@ class AssetOpnameDialog(StandardModal):
             def _err(_err):
                 self._is_syncing = False
 
-            run_in_background(_task, on_done=_done, on_error=_err, root=self)
+            with non_blocking_busy():
+                run_in_background(_task, on_done=_done, on_error=_err, root=self)
         if self.winfo_exists():
             self._sync_timer = self.after(4000, self._auto_sync_loop)
 

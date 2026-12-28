@@ -78,7 +78,7 @@ from desktop.spacing import (
     SP_16,
     SP_24,
 )
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.config import client_config
 from desktop.locale_id import format_qty_display
 from desktop.views.button_helper import (
@@ -1124,7 +1124,8 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         def _on_err(err):
             self._is_syncing = False
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="kkso:sync")
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="kkso:sync")
 
     def _build_ui(self):
         # 1. Bottom Button Bar (flat headerless modal per ui-ux-rules)

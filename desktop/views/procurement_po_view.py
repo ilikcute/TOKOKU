@@ -71,7 +71,7 @@ from desktop.design_system import (
     ds_filter_combobox,
     ds_filter_button,
 )
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.config import client_config
 from desktop.export_helper import get_safe_export_dir
 from desktop.views.receipt_dialog import ReceiptDialog
@@ -806,7 +806,8 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                     cb_prod.configure(values=["(Gagal memuat produk)"], state="disabled")
                     cb_prod.set("(Gagal memuat produk)")
 
-            run_in_background(_fetch_p, on_done=_done_p, on_error=_err_p, root=dlg)
+            with non_blocking_busy():
+                run_in_background(_fetch_p, on_done=_done_p, on_error=_err_p, root=dlg)
 
         _refresh_po_table = None
 

@@ -4,11 +4,13 @@ Mematuhi 100% token warna, font, dan spasi Design System (desktop/styles.py & sp
 serta aturan ui-ux-rules Bagian 7 (memuat, kosong, gagal, offline).
 """
 
+import time
 import tkinter as tk
 from tkinter import ttk
 
 from desktop.styles import (
     BG_ERROR,
+    BG_MAIN,
     BG_MAIN_CANVAS,
     BG_SURFACE_CARD,
     BG_WARNING,
@@ -18,14 +20,16 @@ from desktop.styles import (
     COLOR_PRIMARY,
     COLOR_WARNING,
     FONT_ICON_MD,
-    FONT_LABEL,
-    FONT_MICRO,
+    FONT_SIZE_BODY,
+    FONT_SIZE_H3,
     FONT_SMALL,
     FONT_SUBTITLE,
     TEXT_ERROR,
     TEXT_MUTED,
     TEXT_PRIMARY,
+    TEXT_SECONDARY,
     TEXT_WARNING,
+    font_px,
     is_widget_alive,
     sanitize_emoji,
     scale_dpi,
@@ -33,80 +37,174 @@ from desktop.styles import (
 from desktop.spacing import SP_4, SP_8, SP_12, SP_16, SP_24
 
 
+_LOADING_PB_STYLE = "TokokuLoading.Horizontal.TProgressbar"
+
+
+def _ensure_loading_progressbar_style(widget):
+    try:
+        style = ttk.Style(widget)
+        style.configure(
+            _LOADING_PB_STYLE,
+            troughcolor=BG_MAIN,
+            background=COLOR_PRIMARY,
+            bordercolor=BG_MAIN,
+            lightcolor=COLOR_PRIMARY,
+            darkcolor=COLOR_PRIMARY,
+            troughrelief="flat",
+            borderwidth=0,
+            thickness=scale_dpi(8),
+        )
+    except Exception:
+        pass
+
+
 class LoadingOverlay(tk.Frame):
     """
-    Overlay pemuatan instan berbasis tk.Frame murni (<2ms) dengan animasi indeterminate Progressbar.
-    Dipakai ulang (reusable) pada view_stack MainWindow maupun jendela standalone report
-    agar pengguna langsung melihat respons sistem saat menu dibuka.
+    Overlay pemuatan instan berbasis tk.Frame murni (<2ms) dengan kartu 360px di tengah jendela aktif
+    dan progressbar 312x8px COLOR_PRIMARY. Mendukung show()/hide() instan maupun show_delayed(400ms)/
+    hide_delayed(500ms) agar proses singkat tidak berkedip. Tidak pernah mengambil fokus keyboard.
     """
 
     def __init__(self, parent, bg=BG_MAIN_CANVAS):
-        super().__init__(parent, bg=bg)
+        super().__init__(parent, bg=bg, takefocus=0)
         self._visible = False
         self._anim_timer = None
+        self._delay_timer = None
+        self._min_hide_timer = None
+        self._shown_at = 0.0
+        self._pending_title = None
+        self._pending_subtitle = None
         self._anim_step = 0
-        self._base_title = "Memuat halaman"
+        self._base_title = "Memuat data"
 
-        card = tk.Frame(
+        _ensure_loading_progressbar_style(self)
+
+        pad = scale_dpi(24)
+        self.card = tk.Frame(
             self,
             bg=BG_SURFACE_CARD,
             highlightbackground=BORDER_DEFAULT,
             highlightcolor=BORDER_DEFAULT,
             highlightthickness=1,
-            padx=SP_24,
-            pady=SP_16,
+            padx=pad,
+            pady=pad,
+            takefocus=0,
         )
-        card.place(relx=0.5, rely=0.45, anchor="center")
+        # +2px mengompensasi highlightthickness=1 kiri/kanan agar lebar dalam tepat 360px (24 + 312 + 24)
+        self.card.place(relx=0.5, rely=0.5, anchor="center", width=scale_dpi(360) + 2)
 
+        inner_w = scale_dpi(312)
         self.lbl_title = tk.Label(
-            card,
-            text="Memuat halaman...",
-            font=FONT_LABEL,
-            fg=COLOR_PRIMARY,
+            self.card,
+            text="Memuat data...",
+            font=font_px(FONT_SIZE_H3, "bold"),
+            fg=TEXT_PRIMARY,
             bg=BG_SURFACE_CARD,
+            wraplength=inner_w,
+            justify="center",
         )
-        self.lbl_title.pack(pady=(0, SP_4))
+        self.lbl_title.pack(fill="x", pady=(0, scale_dpi(8)))
 
         self.lbl_subtitle = tk.Label(
-            card,
-            text="Menyiapkan tampilan & data, mohon tunggu sebentar...",
-            font=FONT_MICRO,
-            fg=TEXT_MUTED,
+            self.card,
+            text="Mohon tunggu sebentar...",
+            font=font_px(FONT_SIZE_BODY),
+            fg=TEXT_SECONDARY,
             bg=BG_SURFACE_CARD,
+            wraplength=inner_w,
+            justify="center",
         )
-        self.lbl_subtitle.pack(pady=(0, SP_12))
+        self.lbl_subtitle.pack(fill="x", pady=(0, scale_dpi(16)))
 
+        # Frame pembungkus tinggi 8px agar tema clam tidak memaksa tinggi minimum 18px
+        pb_box = tk.Frame(self.card, bg=BG_MAIN, height=scale_dpi(8))
+        pb_box.pack(fill="x")
+        pb_box.pack_propagate(False)
         self.progress = ttk.Progressbar(
-            card,
+            pb_box,
             mode="indeterminate",
-            length=scale_dpi(260),
+            length=inner_w,
+            style=_LOADING_PB_STYLE,
         )
-        self.progress.pack(fill="x", pady=(0, SP_4))
+        self.progress.pack(fill="both", expand=True)
 
-    def show(self, title: str = "Memuat halaman", subtitle: str = "Menyiapkan tampilan & data, mohon tunggu sebentar..."):
+    def _cancel_timer(self, attr: str):
+        timer_id = getattr(self, attr, None)
+        if timer_id:
+            try:
+                self.after_cancel(timer_id)
+            except Exception:
+                pass
+            setattr(self, attr, None)
+
+    def _apply_copy(self, title: str, subtitle: str):
+        self._base_title = (title or "Memuat data").rstrip(".")
+        if is_widget_alive(self.lbl_title):
+            self.lbl_title.configure(text=f"{self._base_title}...")
+        if is_widget_alive(self.lbl_subtitle):
+            self.lbl_subtitle.configure(text=subtitle or "Mohon tunggu sebentar...")
+
+    def show(self, title: str = "Memuat halaman", subtitle: str = "Mohon tunggu sebentar..."):
         if not is_widget_alive(self):
             return
-        self._base_title = title.rstrip(".")
+        self._cancel_timer("_delay_timer")
+        self._cancel_timer("_min_hide_timer")
         self._anim_step = 0
-        self.lbl_title.configure(text=f"{self._base_title}...")
-        self.lbl_subtitle.configure(text=subtitle)
+        self._apply_copy(title, subtitle)
         self.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.tkraise()
         if not self._visible:
             self._visible = True
+            self._shown_at = time.monotonic()
             try:
                 self.progress.start(12)
             except Exception:
                 pass
         self._schedule_dots()
 
-    def _schedule_dots(self):
-        if self._anim_timer:
+    def show_delayed(self, title: str = "Memuat data...", subtitle: str = "Mohon tunggu sebentar...", delay_ms: int = 400):
+        if not is_widget_alive(self):
+            return
+        self._cancel_timer("_min_hide_timer")
+        if self._visible:
+            self._apply_copy(title, subtitle)
+            return
+        self._pending_title = title
+        self._pending_subtitle = subtitle
+        if self._delay_timer:
+            return
+
+        def _commit():
+            self._delay_timer = None
+            if not is_widget_alive(self):
+                return
+            self.show(
+                title=self._pending_title or "Memuat data...",
+                subtitle=self._pending_subtitle or "Mohon tunggu sebentar...",
+            )
+
+        try:
+            self._delay_timer = self.after(max(0, int(delay_ms)), _commit)
+        except Exception:
+            self._delay_timer = None
+
+    def hide_delayed(self, min_visible_ms: int = 500):
+        self._cancel_timer("_delay_timer")
+        if not self._visible:
+            return
+        elapsed_ms = (time.monotonic() - self._shown_at) * 1000.0
+        remaining_ms = int(round(min_visible_ms - elapsed_ms))
+        if remaining_ms > 0 and is_widget_alive(self):
+            self._cancel_timer("_min_hide_timer")
             try:
-                self.after_cancel(self._anim_timer)
+                self._min_hide_timer = self.after(remaining_ms, self.hide)
             except Exception:
-                pass
-            self._anim_timer = None
+                self.hide()
+            return
+        self.hide()
+
+    def _schedule_dots(self):
+        self._cancel_timer("_anim_timer")
         if not self._visible or not is_widget_alive(self):
             return
         dots = "." * ((self._anim_step % 3) + 1)
@@ -118,13 +216,10 @@ class LoadingOverlay(tk.Frame):
             self._anim_timer = None
 
     def hide(self):
+        self._cancel_timer("_delay_timer")
+        self._cancel_timer("_min_hide_timer")
+        self._cancel_timer("_anim_timer")
         self._visible = False
-        if self._anim_timer:
-            try:
-                self.after_cancel(self._anim_timer)
-            except Exception:
-                pass
-            self._anim_timer = None
         if not is_widget_alive(self):
             return
         try:

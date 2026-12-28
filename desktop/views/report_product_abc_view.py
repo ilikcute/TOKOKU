@@ -84,29 +84,7 @@ class ReportProductABCView(tk.Frame):
         filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         filt_inner.pack(fill="x")
 
-        # Row 1: Judul Modul & Tombol Aksi
-        tb_r1 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 8))
-
-        tk.Label(
-            tb_r1,
-            text="Analisis Pareto ABC & Kontribusi Margin Produk",
-            font=FONT_LABEL,
-            fg=TEXT_PRIMARY,
-            bg=BG_SURFACE_CARD
-        ).pack(side="left")
-
-        self.btn_refresh = create_btn_secondary(
-            tb_r1, text="Segarkan", size="sm", command=self.load_data
-        )
-        self.btn_refresh.pack(side="right")
-
-        self.btn_export_csv = create_btn_outline(
-            tb_r1, text="Ekspor CSV", size="sm", command=self._export_csv
-        )
-        self.btn_export_csv.pack(side="right", padx=(0, SP_4))
-
-        # Row 2: Filter Periode & Aksi
+        # Row 1: Filter Periode & Aksi (+ Ekspor rata kanan)
         tb_r2 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
@@ -127,6 +105,11 @@ class ReportProductABCView(tk.Frame):
             act_box, create_btn_primary, text="Terapkan Filter", command=self.load_data,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
+
+        self.btn_export_csv = create_btn_outline(
+            tb_r2, text="Ekspor CSV", size="sm", command=self._export_csv
+        )
+        self.btn_export_csv.pack(side="right")
 
         # Row 3: Filter Kelas ABC & Search box
         tb_r3 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
@@ -248,7 +231,6 @@ class ReportProductABCView(tk.Frame):
         if self.is_loading:
             return
         self.is_loading = True
-        self.btn_refresh.configure(state="disabled")
 
         s_date = self.ent_start_date.get().strip()
         e_date = self.ent_end_date.get().strip()
@@ -261,7 +243,6 @@ class ReportProductABCView(tk.Frame):
             self.is_loading = False
             if not self.winfo_exists():
                 return
-            self.btn_refresh.configure(state="normal")
             if not res or not isinstance(res, dict):
                 messagebox.showerror("Gagal", "Gagal mengambil data Analisis Pareto ABC dari server.", parent=self)
                 return
@@ -275,7 +256,6 @@ class ReportProductABCView(tk.Frame):
             self.is_loading = False
             if not self.winfo_exists():
                 return
-            self.btn_refresh.configure(state="normal")
             messagebox.showerror("Error", f"Terjadi kesalahan saat memuat laporan:\n{err}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

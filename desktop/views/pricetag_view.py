@@ -47,7 +47,7 @@ from desktop.design_system import (
     ds_search_entry, ds_filter_label, ds_filter_combobox
 )
 from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_12, SP_16, SP_24
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.logger import get_logger
 
 logger = get_logger("tokoku.gui.pricetag")
@@ -1131,7 +1131,8 @@ class PriceTagView(tk.Frame):
         def _on_error(err):
             self.ppn_rate = 0.0
 
-        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
+        with non_blocking_busy():
+            run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _harga_bayar(self, price, product=None):
         """
@@ -1482,7 +1483,8 @@ class PriceTagPrintPreviewDialog(StandardModal):
         def _on_error(err):
             self.ppn_rate = 0.0
 
-        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
+        with non_blocking_busy():
+            run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _harga_bayar(self, price, product=None):
         """
@@ -1733,7 +1735,8 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         def _on_error(err):
             self.ppn_rate = 0.0
 
-        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
+        with non_blocking_busy():
+            run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _load_master_lookups(self):
         """Memuat daftar kategori, rak, dan promosi aktif secara asinkron."""
@@ -1967,7 +1970,8 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
                 self.listbox_wrap.pack_forget()
                 self._apply_results([], prefer_first=False)
 
-        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
 
     def _on_listbox_double(self, event=None):
         self._on_enter(event)
@@ -2010,7 +2014,8 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
                 self.lbl_loading.configure(text="")
                 messagebox.showerror("Gagal Mencari", str(err), parent=self)
 
-        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
 
     def _select_product(self, p):
         self._selected_prod = p
@@ -2165,7 +2170,8 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
                 self.lbl_global_status.configure(text="")
                 messagebox.showerror("Error", f"Gagal memuat produk:\n{err}", parent=self)
 
-        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
 
     def _filter_cat_tree(self):
         q = self.ent_cat_q.get().strip().lower()
@@ -2331,7 +2337,8 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
                 self.lbl_global_status.configure(text="")
                 messagebox.showerror("Error", f"Gagal memuat produk rak:\n{err}", parent=self)
 
-        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
 
     def _filter_rack_tree(self):
         q = self.ent_rack_q.get().strip().lower()
@@ -2496,7 +2503,8 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
                 self.lbl_global_status.configure(text="")
                 messagebox.showerror("Error", f"Gagal memuat produk promosi:\n{err}", parent=self)
 
-        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
 
     def _filter_promo_tree(self):
         q = self.ent_promo_q.get().strip().lower()

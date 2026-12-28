@@ -15,7 +15,6 @@ from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MAIN,
     BG_PURPLE_TINT,
-    BG_SIDEBAR_ACTIVE,
     BG_SIDEBAR_HOVER,
     BG_SUCCESS,
     BG_SURFACE_CARD,
@@ -35,7 +34,6 @@ from desktop.styles import (
     FONT_SMALL,
     INPUT_HEIGHT_MD,
     TEXT_MUTED,
-    TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     font_px,
@@ -78,8 +76,6 @@ from desktop.views.button_helper import (
     create_btn_primary,
     create_btn_secondary,
     create_btn_outline,
-    UIButton,
-    create_btn_refresh,
     create_btn_export,
     create_btn_datepicker,
 )
@@ -437,6 +433,8 @@ class SalesDetailModal(StandardModal):
 REPORT_MODES = {
     "summary": {
         "title": "1. Ringkasan per Nota",
+        "page_title": "Laporan Penjualan — Ringkasan per Nota",
+        "search_placeholder": "Cari No. Struk / Kasir / Pelanggan...",
         "sheet_title": "Ringkasan per Nota",
         "description": "Laporan Rekapitulasi Struk Penjualan Kasir (1 Baris per Nota)",
         "cols": ("no", "transaction_no", "created_at", "cashier_name", "shift_number", "customer_name", "item_count", "total_qty", "dpp", "tax", "grand_total", "payment_method", "status"),
@@ -458,6 +456,8 @@ REPORT_MODES = {
     },
     "details": {
         "title": "2. Detail per Nota",
+        "page_title": "Laporan Penjualan — Detail per Nota",
+        "search_placeholder": "Cari nama barang / barcode / struk...",
         "sheet_title": "Detail per Nota",
         "description": "Laporan Rincian Produk / Barang yang Terjual per Struk Transaksi",
         "cols": ("no", "transaction_no", "created_at", "cashier_name", "customer_name", "barcode", "name", "category", "qty", "unit", "sell_price", "discount", "tax_amount", "subtotal", "payment_method"),
@@ -481,6 +481,8 @@ REPORT_MODES = {
     },
     "items": {
         "title": "3. Fast-Moving & Margin",
+        "page_title": "Laporan Penjualan — Per Items / Produk",
+        "search_placeholder": "Cari nama barang / barcode / kategori...",
         "sheet_title": "Fast Moving & Margin",
         "description": "Laporan Produk Terlaris, Jumlah Struk, Qty, Gross Sales, HPP, Net Sales, PPN, Margin Sales, Margin %, STD, dan SPD",
         "cols": (
@@ -530,7 +532,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         self.categories_list = []
         self._is_server_paginated = False
 
-        self.sort_column = "created_at"
+        self.sort_column = "total_qty" if self.report_mode == "items" else "created_at"
         self.sort_reverse = True
 
         self._build_ui()
@@ -552,28 +554,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         filt_inner.pack(fill="x")
 
-        # Row 1: Judul Modul & Tombol Aksi Utama
-        tb_r1 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 8))
-
-        tk.Label(
-            tb_r1, text="LAPORAN TRANSAKSI PENJUALAN KASIR",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
-        ).pack(side="left")
-
-        self.btn_refresh = create_btn_refresh(
-            tb_r1, size="sm",
-            command=self.load_data
-        )
-        self.btn_refresh.pack(side="right")
-
-        self.btn_excel = create_btn_export(
-            tb_r1, size="sm",
-            command=self.export_excel
-        )
-        self.btn_excel.pack(side="right", padx=(0, SP_6))
-
-        # Baris 2 Filter: Rentang Tanggal + Preset + Filter
+        # Baris 1 Filter: Rentang Tanggal + Preset + Filter + Ekspor (rata kanan)
         filt_row1 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
         filt_row1.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
@@ -604,6 +585,12 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
 
+        self.btn_excel = create_btn_export(
+            filt_row1, size="sm",
+            command=self.export_excel
+        )
+        self.btn_excel.pack(side="right")
+
         # Baris 3 Filter: Kategori + Pelanggan + Shift + Search Bar
         filt_row2 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
         filt_row2.pack(fill="x")
@@ -628,7 +615,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
         # Search Bar
         self.ent_search = ds_search_entry(
-            filt_row2, placeholder_text="Cari No. Struk / Kasir / Pelanggan...", width=240,
+            filt_row2, placeholder_text=REPORT_MODES[self.report_mode]["search_placeholder"], width=240,
             command=lambda: self.load_data(reset_page=True)
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_8))
@@ -690,29 +677,14 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
-        # 4.1 Mode Selector Buttons (Segmented Bar)
+        # 4.1 Deskripsi mode aktif (tanpa tab pemilih mode — tiap laporan dibuka standalone terpisah)
         mode_header = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         mode_header.pack(fill="x", pady=(SP_6, SP_0))
 
-        tk.Label(
-            mode_header, text="PILIH TAMPILAN:", font=FONT_LABEL,
-            fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(SP_0, SP_8))
-
-        self.btn_modes = {}
-        for m_key, m_info in REPORT_MODES.items():
-            btn = UIButton(
-                mode_header, text=m_info["title"], font=FONT_LABEL,
-                relief="flat", cursor="hand2", padx=SP_10, pady=4,
-                command=lambda k=m_key: self.set_report_mode(k)
-            )
-            btn.pack(side="left", padx=(SP_0, SP_6))
-            self.btn_modes[m_key] = btn
-
         self.lbl_mode_desc = tk.Label(
-            mode_header, text="", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
+            mode_header, text="", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w"
         )
-        self.lbl_mode_desc.pack(side="right", padx=(SP_8, SP_0))
+        self.lbl_mode_desc.pack(side="left")
 
         # 5. Pagination Component (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
         self.paginator = TablePaginator(
@@ -724,9 +696,9 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         tbl_box.pack(fill="both", expand=True, pady=(SP_0, SP_6))
 
-        self.tree = ttk.Treeview(tbl_box, columns=REPORT_MODES["summary"]["cols"], show="headings", selectmode="browse", height=10)
+        self.tree = ttk.Treeview(tbl_box, columns=REPORT_MODES[self.report_mode]["cols"], show="headings", selectmode="browse", height=10)
         self._configure_tree_columns()
-        self._update_mode_buttons()
+        self._sync_mode_header()
 
         sb_y = ttk.Scrollbar(tbl_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb_y.set)
@@ -748,53 +720,26 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         if mode == self.report_mode:
             return
         self.report_mode = mode
-        if mode == "items":
-            self.sort_column = "total_qty"
-            self.sort_reverse = True
-            if hasattr(self, "ent_search"):
-                try:
-                    self.ent_search.configure(placeholder_text="Cari nama barang / barcode / kategori...")
-                except Exception:
-                    pass
-        elif mode == "details":
-            self.sort_column = "created_at"
-            self.sort_reverse = True
-            if hasattr(self, "ent_search"):
-                try:
-                    self.ent_search.configure(placeholder_text="Cari nama barang / barcode / struk...")
-                except Exception:
-                    pass
-        else:
-            self.sort_column = "created_at"
-            self.sort_reverse = True
-            if hasattr(self, "ent_search"):
-                try:
-                    self.ent_search.configure(placeholder_text="Cari No. Struk / Kasir / Pelanggan...")
-                except Exception:
-                    pass
+        mode_def = REPORT_MODES[mode]
+        self.sort_column = "total_qty" if mode == "items" else "created_at"
+        self.sort_reverse = True
+        if hasattr(self, "ent_search"):
+            try:
+                self.ent_search.configure(placeholder_text=mode_def["search_placeholder"])
+            except Exception:
+                pass
 
-        self._update_mode_buttons()
+        self._sync_mode_header()
         self._configure_tree_columns()
         if getattr(self, "_is_server_paginated", False):
             self.load_data(reset_page=True)
         else:
             self.apply_filters()
 
-    def _update_mode_buttons(self):
-        for k, btn in getattr(self, "btn_modes", {}).items():
-            if k == self.report_mode:
-                btn.configure(
-                    bg=COLOR_PRIMARY, fg=TEXT_ON_DARK,
-                    activebackground=BG_SIDEBAR_ACTIVE, activeforeground=TEXT_ON_DARK
-                )
-            else:
-                btn.configure(
-                    bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-                    activebackground=BORDER_DEFAULT, activeforeground=TEXT_PRIMARY
-                )
+    def _sync_mode_header(self):
+        mode_def = REPORT_MODES.get(self.report_mode, REPORT_MODES["summary"])
         if hasattr(self, "lbl_mode_desc"):
-            desc = REPORT_MODES.get(self.report_mode, {}).get("description", "")
-            self.lbl_mode_desc.configure(text=desc)
+            self.lbl_mode_desc.configure(text=mode_def.get("description", ""))
 
     def _configure_tree_columns(self):
         mode_def = REPORT_MODES.get(self.report_mode, REPORT_MODES["summary"])

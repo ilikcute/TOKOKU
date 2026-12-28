@@ -1,9 +1,11 @@
 import json
+import sys
 import threading
 import time
 import uuid
 import urllib.request
 import urllib.error
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 
 _BG_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="tokoku-bg")
@@ -12,8 +14,21 @@ _CHANNEL_LOCK = threading.Lock()
 _CHANNEL_SEQ = {}
 _BUSY_LOCK = threading.Lock()
 _ACTIVE_UI_TASKS = 0
+_ACTIVE_UI_ENTRIES = []
 _BG_SUBMIT_SEQ = 0
 _UI_BUSY_HANDLER = None
+_NON_BLOCKING_LOCAL = threading.local()
+
+
+@contextmanager
+def non_blocking_busy():
+    """Tandai pemanggilan run_in_background di dalam blok ini agar tidak memicu overlay pemblokir layar."""
+    depth = getattr(_NON_BLOCKING_LOCAL, "depth", 0)
+    _NON_BLOCKING_LOCAL.depth = depth + 1
+    try:
+        yield
+    finally:
+        _NON_BLOCKING_LOCAL.depth = max(0, getattr(_NON_BLOCKING_LOCAL, "depth", 1) - 1)
 
 
 def get_bg_submit_seq() -> int:
@@ -35,13 +50,66 @@ def get_active_ui_task_count() -> int:
         return _ACTIVE_UI_TASKS
 
 
-def _adjust_ui_busy(delta: int):
+def get_active_ui_busy_title() -> str:
+    """Judul proses terbaru yang sedang memicu overlay loading global."""
+    with _BUSY_LOCK:
+        return _ACTIVE_UI_ENTRIES[-1][1] if _ACTIVE_UI_ENTRIES else "Memuat data..."
+
+
+def get_active_ui_busy_root():
+    """Widget root/jendela terbaru yang sedang memicu overlay loading global."""
+    with _BUSY_LOCK:
+        return _ACTIVE_UI_ENTRIES[-1][2] if _ACTIVE_UI_ENTRIES else None
+
+
+def _infer_busy_title(task_fn, caller_frame) -> str:
+    parts = [getattr(task_fn, "__name__", "") or ""]
+    if caller_frame is not None:
+        parts.append(getattr(caller_frame.f_code, "co_name", "") or "")
+        parts.append(getattr(caller_frame.f_code, "co_filename", "") or "")
+    hay = " ".join(parts).lower()
+    if any(k in hay for k in ("export", "efaktur", "save_as_text")):
+        return "Mengekspor data..."
+    if any(k in hay for k in ("reprint", "print", "pdf_preview")):
+        return "Menyiapkan cetakan..."
+    if any(k in hay for k in ("sync", "mirror", "delta", "reconnect", "upload_offline")):
+        return "Menyinkronkan data..."
+    if "import" in hay:
+        return "Mengimpor data..."
+    if "recalc" in hay:
+        return "Menghitung ulang data..."
+    if "reset" in hay:
+        return "Mereset database..."
+    if any(k in hay for k in ("delete", "remove", "clear")):
+        return "Menghapus data..."
+    if any(k in hay for k in (
+        "save", "submit", "post", "update", "create", "approve", "reject", "cancel",
+        "close_the", "close_shift", "reopen", "reconcile", "dispose", "activate",
+        "unlock", "verify", "login", "copy", "generate", "toggle", "finalize",
+        "adjust", "preview_month",
+    )):
+        return "Menyimpan data..."
+    if "report_" in hay or "report" in parts[1].lower():
+        return "Memuat laporan..."
+    return "Memuat data..."
+
+
+def _adjust_ui_busy(delta: int, task_id=None, title: str = "", root_widget=None):
     global _ACTIVE_UI_TASKS
     notify_state = None
     handler = None
     with _BUSY_LOCK:
         prev = _ACTIVE_UI_TASKS
         _ACTIVE_UI_TASKS = max(0, prev + delta)
+        if delta > 0 and task_id is not None:
+            _ACTIVE_UI_ENTRIES.append((task_id, title or "Memuat data...", root_widget))
+        elif delta < 0 and task_id is not None:
+            for idx in range(len(_ACTIVE_UI_ENTRIES) - 1, -1, -1):
+                if _ACTIVE_UI_ENTRIES[idx][0] == task_id:
+                    _ACTIVE_UI_ENTRIES.pop(idx)
+                    break
+        if _ACTIVE_UI_TASKS == 0:
+            _ACTIVE_UI_ENTRIES.clear()
         handler = _UI_BUSY_HANDLER
         if prev == 0 and _ACTIVE_UI_TASKS > 0:
             notify_state = True
@@ -160,8 +228,15 @@ def start_ui_pump(root, interval_ms=30):
                 break
             processed += 1
             release_busy = False
+            busy_task_id = None
             try:
-                if len(task) == 5:
+                if len(task) == 6:
+                    cb, args, ch, seq, release_busy, busy_task_id = task
+                    if ch:
+                        with _CHANNEL_LOCK:
+                            if _CHANNEL_SEQ.get(ch) != seq:
+                                continue
+                elif len(task) == 5:
                     cb, args, ch, seq, release_busy = task
                     if ch:
                         with _CHANNEL_LOCK:
@@ -204,7 +279,7 @@ def start_ui_pump(root, interval_ms=30):
                     logger.error(f"[UI Callback Error]: {err}", exc_info=True)
             finally:
                 if release_busy:
-                    _adjust_ui_busy(-1)
+                    _adjust_ui_busy(-1, task_id=busy_task_id)
         else:
             has_more = not _UI_QUEUE.empty()
 
@@ -243,6 +318,8 @@ def run_in_background(
     on_complete=None,
     channel=None,
     pool="ui",
+    blocking=None,
+    busy_title="",
 ):
     """
     Menjalankan proses I/O network di background thread.
@@ -253,6 +330,8 @@ def run_in_background(
     - channel: nama kanal request (mis. "nav:eod"); jika request baru masuk di kanal sama,
       request lama otomatis dianggap usang sehingga tidak menimpa UI (anti race-condition).
     - pool: "ui" (default, _BG_EXECUTOR) atau "maintenance" (_MAINT_EXECUTOR terpisah untuk sync/ekspor berat).
+    - blocking: None (ikuti non_blocking_busy()), True (paksa overlay), False (tanpa overlay).
+    - busy_title: judul khusus untuk kartu LoadingOverlay (otomatis disimpulkan bila kosong).
     """
     if on_done is None and on_complete is not None:
         on_done = on_complete
@@ -269,12 +348,22 @@ def run_in_background(
             req_seq = _CHANNEL_SEQ.get(channel, 0) + 1
             _CHANNEL_SEQ[channel] = req_seq
 
-    track_busy = (pool != "maintenance")
-    if track_busy:
+    if pool != "maintenance":
         global _BG_SUBMIT_SEQ
         with _BUSY_LOCK:
             _BG_SUBMIT_SEQ += 1
-        _adjust_ui_busy(1)
+
+    is_non_blocking = getattr(_NON_BLOCKING_LOCAL, "depth", 0) > 0
+    track_busy = (pool != "maintenance") and (blocking is not False) and (blocking is True or not is_non_blocking)
+    busy_task_id = None
+    if track_busy:
+        busy_task_id = uuid.uuid4().hex
+        try:
+            caller_frame = sys._getframe(1)
+        except Exception:
+            caller_frame = None
+        resolved_title = busy_title or _infer_busy_title(task_fn, caller_frame)
+        _adjust_ui_busy(1, task_id=busy_task_id, title=resolved_title, root_widget=root)
 
     def _is_stale():
         if not channel:
@@ -291,7 +380,7 @@ def run_in_background(
             if release_flag:
                 handed_off = True
             if channel or release_flag:
-                _UI_QUEUE.put((cb, args, channel, req_seq, release_flag))
+                _UI_QUEUE.put((cb, args, channel, req_seq, release_flag, busy_task_id))
             else:
                 _UI_QUEUE.put((cb, args))
 
@@ -348,14 +437,14 @@ def run_in_background(
                 _dispatch_error(e)
         finally:
             if track_busy and not handed_off:
-                _adjust_ui_busy(-1)
+                _adjust_ui_busy(-1, task_id=busy_task_id)
 
     executor = _MAINT_EXECUTOR if pool == "maintenance" else _BG_EXECUTOR
     try:
         executor.submit(_worker)
     except Exception:
         if track_busy:
-            _adjust_ui_busy(-1)
+            _adjust_ui_busy(-1, task_id=busy_task_id)
         raise
 
 class APIClient:
@@ -1208,6 +1297,44 @@ class APIClient:
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
         return self.request("GET", "/api/pos/transactions/details", params=params or None)
+
+    def get_promo_usage_report(self, store_id=None, start_date=None, end_date=None, promo_type=None, q=None, page=None, limit=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if start_date: params["start_date"] = str(start_date)
+        if end_date: params["end_date"] = str(end_date)
+        if promo_type and promo_type not in ("ALL", "Semua Jenis"): params["promo_type"] = promo_type
+        if q: params["q"] = q
+        if page is not None: params["page"] = int(page)
+        if limit is not None: params["limit"] = int(limit)
+        return self.request("GET", "/api/pos/reports/promo-usage", params=params or None)
+
+    def get_all_promo_usage_report(self, store_id=None, start_date=None, end_date=None, promo_type=None, q=None, chunk_size=500):
+        all_items = []
+        first_summary = {}
+        total_count = 0
+        page = 1
+        while True:
+            resp = self.get_promo_usage_report(
+                store_id=store_id,
+                start_date=start_date,
+                end_date=end_date,
+                promo_type=promo_type,
+                q=q,
+                page=page,
+                limit=chunk_size,
+            )
+            if not isinstance(resp, dict):
+                break
+            if page == 1:
+                first_summary = resp.get("summary") or {}
+                total_count = int(resp.get("total_count") or 0)
+            batch = resp.get("items") or []
+            all_items.extend(batch)
+            if len(batch) < chunk_size or (total_count > 0 and len(all_items) >= total_count):
+                break
+            page += 1
+        return {"items": all_items, "summary": first_summary, "total_count": total_count or len(all_items)}
 
     def get_all_pos_transactions_details(self, store_id=None, start_date=None, end_date=None, customer_id=None, customer_name=None, shift_id=None, shift_number=None, payment_method=None, category_id=None, category_name=None, q=None, chunk_size=500):
         items = []

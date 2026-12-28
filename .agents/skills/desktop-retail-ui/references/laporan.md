@@ -35,5 +35,23 @@ Buat satu helper kerangka laporan dan pakai di semua `report_*` serta buku AP/AR
 - Aksi yang mengubah data (misalnya Rekalkulasi GL) dipisah 24px dari ekspor dan meminta konfirmasi.
 - **Tabel:** semua `Treeview` dengan zebra yang sama, font 14 regular. Status dibedakan lewat kolom status berteks; bila baris diberi tag, cukup latar lembut pada baris bermasalah, tanpa bold dan tanpa mewarnai seluruh teks. Ubah `tag_configure(..., font=...)`.
 - Kolom kode/barcode cukup lebar, tidak terpotong.
-- **Laporan keuangan** yang berupa teks monospace: tetap sampai user menyetujui konversi ke Treeview hierarki, karena ekspor atau cetak bisa bergantung padanya.
+- **Laporan keuangan** (`report_financial_view.py`): konversi ke Treeview sudah disetujui user, ikuti bagian di bawah.
 - Kosong: `PageStateOverlay` yang sama di semua laporan.
+
+## Laporan keuangan sebagai tabel
+Neraca, Laba Rugi, Perubahan Ekuitas, dan Arus Kas memakai `Treeview`. Neraca Saldo sudah tabel. CALK juga tabel, lihat di bawah.
+- Data dari `self.report_data` yang sama. Perhitungan, ekspor XLSX, dan cetak tidak diubah.
+- Kolom: Kode (100px), Nama Akun (melebar), Jumlah (180px, rata kanan).
+- Baris kelompok (Aset Lancar, Kewajiban, Ekuitas) 600 weight; akun diindentasi 16px; subtotal 600; total akhir 700 dengan latar `COLOR_PRIMARY_SOFT`. Ini pengecualian dari aturan tanpa bold.
+- Tanpa baris "-----" atau "=====". Hierarki selalu terbuka, tanpa zebra di laporan ini.
+- Angka negatif dalam kurung, hanya pada tampilan.
+- Neraca: dua tabel berdampingan (Aset | Liabilitas & Ekuitas), total selalu terlihat.
+- Semua akun, subtotal, total, status seimbang/selisih, peringatan "belum tutup hari", dan keterangan HPP estimasi tetap tampil. Peringatan menjadi banner di atas tabel.
+- Verifikasi: tiap baris dan angka sama dengan tampilan teks sebelumnya dan dengan hasil ekspor.
+
+### Catatan Laporan Keuangan (CALK)
+Satu halaman yang bisa di-scroll, empat bagian berjudul:
+1. Kebijakan akuntansi: dua kolom (Uraian, Keterangan). Teks panjang membungkus, jadi pakai grid label, bukan Treeview.
+2. Akun material: Treeview (Kode, Uraian, Jumlah), dikelompokkan Kas, Utang, Piutang, Persediaan. Jumlah faktur belum lunas tetap ada.
+3. Jurnal koreksi: Treeview (No. Jurnal, Tanggal, Keterangan, Nilai). Total jumlah transaksi tercatat tetap ditulis; bila hanya 10 yang ditampilkan, sebutkan "10 dari N".
+4. Uji integritas: Treeview (Pemeriksaan, Hasil, Selisih), hasil berupa teks.

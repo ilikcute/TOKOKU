@@ -32,7 +32,7 @@ from desktop.design_system import (
     create_combobox_input, create_text_input, fit_modal_height,
     ds_filter_label, ds_filter_combobox, ds_search_entry, ds_filter_button
 )
-from desktop.api_client import api_client, run_in_background, ForbiddenError
+from desktop.api_client import api_client, non_blocking_busy, run_in_background, ForbiddenError
 from desktop.locale_id import today_wib, get_today_wib
 from desktop.logger import get_logger
 from desktop.views.button_helper import (
@@ -236,7 +236,8 @@ class LeaveRequestModal(StandardModal):
                 text=f"Saldo Cuti Tahunan {q.get('year')}: Sisa {q.get('remaining_days', 0)} / {q.get('annual_quota', 12)} hari (Terpakai: {q.get('used_days', 0)}, Pending: {q.get('pending_days', 0)})"
             )
 
-        run_in_background(_work, on_done=_done, on_error=lambda e: None, root=self)
+        with non_blocking_busy():
+            run_in_background(_work, on_done=_done, on_error=lambda e: None, root=self)
 
     def _pick_attachment(self):
         path = filedialog.askopenfilename(

@@ -52,7 +52,7 @@ from desktop.design_system import (
     ds_filter_label, ds_search_entry, ds_filter_combobox
 )
 from desktop.spacing import SP_4, SP_6, SP_8, SP_12, SP_16, SP_24, SP_32
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.config import client_config, update_client_config
 from desktop.thermal_printer import (
     _format_safe_prod_id,
@@ -1178,7 +1178,8 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
                 self.listbox_wrap.pack_forget()
                 self._apply_results([], prefer_first=False)
 
-        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
 
     def _on_enter(self, event=None):
         q = self.ent_prod.get().strip()
@@ -1218,7 +1219,8 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
                 self.lbl_loading.configure(text="")
                 messagebox.showerror("Gagal Mencari", str(err), parent=self)
 
-        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
 
     def _select_product(self, p):
         self._selected_prod = p
@@ -1391,7 +1393,8 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
                 self.lbl_global_status.configure(text="")
                 messagebox.showerror("Error", f"Gagal memuat produk:\n{err}", parent=self)
 
-        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
 
     def _filter_cat_tree(self):
         q = self.ent_cat_q.get().strip().lower()
@@ -1561,7 +1564,8 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
                 self.lbl_global_status.configure(text="")
                 messagebox.showerror("Error", f"Gagal memuat produk rak:\n{err}", parent=self)
 
-        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
 
     def _filter_rack_tree(self):
         q = self.ent_rack_q.get().strip().lower()
@@ -1727,7 +1731,8 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
                 self.lbl_global_status.configure(text="")
                 messagebox.showerror("Error", f"Gagal memuat produk promosi:\n{err}", parent=self)
 
-        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+        with non_blocking_busy():
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
 
     def _filter_promo_tree(self):
         q = self.ent_promo_q.get().strip().lower()

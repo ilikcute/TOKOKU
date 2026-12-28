@@ -2410,6 +2410,139 @@ def list_transaction_details(
     return results
 
 
+# --- 3C-2. LAPORAN PENGGUNAAN PROMOSI (PENJUALAN PROMOSI) READ-ONLY ---
+@router.get("/reports/promo-usage")
+def get_promo_usage_report(
+    store_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    promo_type: Optional[str] = None,
+    q: Optional[str] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman (maksimal 500)"),
+    current_user: User = Depends(require_permission(["report_sales"])),
+    db: Session = Depends(get_db),
+):
+    """Laporan read-only penggunaan promosi (baris penjualan berpromo, non-VOID) dengan ringkasan atas seluruh filter."""
+    from app.models import Promotion, PromotionTypeEnum
+
+    store_id = resolve_scoped_store_id(current_user, store_id)
+    base_query = (
+        db.query(TransactionDetail)
+        .join(Transaction, TransactionDetail.transaction_id == Transaction.id)
+        .join(Promotion, TransactionDetail.promotion_id == Promotion.id)
+        .outerjoin(Product, TransactionDetail.product_id == Product.id)
+        .outerjoin(User, Transaction.user_id == User.id)
+        .outerjoin(Customer, Transaction.customer_id == Customer.id)
+        .filter(Transaction.status != "VOID")
+    )
+
+    if store_id:
+        base_query = base_query.filter(Transaction.store_id == store_id)
+
+    if promo_type and promo_type.strip().upper() not in ("ALL", "SEMUA", "SEMUA JENIS"):
+        try:
+            pt_enum = PromotionTypeEnum(promo_type.strip().upper())
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Jenis promosi '{promo_type}' tidak valid! Pilihan resmi: {[e.value for e in PromotionTypeEnum]}",
+            )
+        base_query = base_query.filter(Promotion.promo_type == pt_enum)
+
+    if start_date:
+        try:
+            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+            base_query = base_query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+
+    if end_date:
+        try:
+            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+            base_query = base_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
+
+    if q and q.strip():
+        search_kw = f"%{q.strip()}%"
+        base_query = base_query.filter(
+            or_(
+                Transaction.transaction_no.ilike(search_kw),
+                Promotion.code.ilike(search_kw),
+                Promotion.name.ilike(search_kw),
+                Product.barcode.ilike(search_kw),
+                Product.name.ilike(search_kw),
+                Transaction.customer_name.ilike(search_kw),
+                Customer.name.ilike(search_kw),
+                User.full_name.ilike(search_kw),
+            )
+        )
+
+    agg = base_query.with_entities(
+        func.count(TransactionDetail.id),
+        func.count(func.distinct(Transaction.id)),
+        func.coalesce(func.sum(TransactionDetail.qty), 0),
+        func.coalesce(func.sum(TransactionDetail.discount_amount), 0),
+        func.coalesce(func.sum(TransactionDetail.subtotal), 0),
+    ).one()
+    total_rows = int(agg[0] or 0)
+    summary = {
+        "total_rows": total_rows,
+        "total_transactions": int(agg[1] or 0),
+        "total_qty": float(agg[2] or 0.0),
+        "total_discount": float(agg[3] or 0.0),
+        "total_net_sales": float(agg[4] or 0.0),
+    }
+
+    rows_query = (
+        base_query.with_entities(
+            TransactionDetail,
+            Transaction,
+            Promotion,
+            Product,
+            User,
+            Customer,
+        )
+        .order_by(Transaction.created_at.desc(), Transaction.id.desc(), TransactionDetail.id.asc())
+    )
+    if page is not None:
+        eff_limit = limit or 25
+        rows_query = rows_query.offset((page - 1) * eff_limit).limit(eff_limit)
+    elif limit is not None and limit > 0:
+        rows_query = rows_query.limit(limit)
+    else:
+        rows_query = rows_query.limit(500)
+
+    items = []
+    for d, t, pr, p, u, c in rows_query.all():
+        pt_val = pr.promo_type.value if hasattr(pr.promo_type, "value") else str(pr.promo_type)
+        items.append({
+            "id": d.id,
+            "transaction_no": t.transaction_no if t else "-",
+            "created_at": t.created_at.strftime("%Y-%m-%d %H:%M:%S") if (t and t.created_at) else "-",
+            "promo_code": pr.code if pr else "-",
+            "promo_name": pr.name if pr else "-",
+            "promo_type": pt_val,
+            "barcode": p.barcode if (p and p.barcode) else "-",
+            "product_name": p.name if p else "Produk",
+            "unit": p.unit if (p and p.unit) else "PCS",
+            "qty": format_qty(d.qty or 0, p.unit if p else "PCS"),
+            "sell_price": float(d.sell_price or 0.0),
+            "discount_amount": float(d.discount_amount or 0.0),
+            "subtotal": float(d.subtotal or 0.0),
+            "is_reward": bool(getattr(d, "is_reward", False)),
+            "customer_name": c.name if (c and c.name) else (t.customer_name if t else "Umum"),
+            "cashier_name": u.full_name if (u and u.full_name) else "-",
+        })
+
+    return {
+        "total_count": total_rows,
+        "summary": summary,
+        "items": items,
+    }
+
+
 # --- 3D. LAPORAN PENJUALAN PER ITEM / PRODUK (FAST MOVING & ANALISIS MARGIN) ---
 @router.get("/transactions/items-summary")
 def get_sales_by_items_summary(

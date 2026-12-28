@@ -48,7 +48,7 @@ from desktop.design_system import (
     ds_filter_label, ds_filter_combobox, ds_search_entry, ds_filter_button,
     make_toolbar_button,
 )
-from desktop.api_client import api_client, run_in_background, ForbiddenError
+from desktop.api_client import api_client, non_blocking_busy, run_in_background, ForbiddenError
 from desktop.config import client_config
 from desktop.locale_id import today_wib
 from desktop.logger import get_logger
@@ -614,7 +614,8 @@ class AttendanceView(tk.Frame):
             self.lbl_feedback_msg.configure(text=str(err), fg=COLOR_DANGER, bg=bg_col)
             self.focus_scanner()
 
-        run_in_background(_do_scan, on_done=_on_done, on_error=_on_error, root=self)
+        with non_blocking_busy():
+            run_in_background(_do_scan, on_done=_on_done, on_error=_on_error, root=self)
 
     def _open_id_card_dialog(self):
         if self.main_window and hasattr(self.main_window, "switch_to_tab"):

@@ -513,49 +513,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         top_inner = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         top_inner.pack(fill="x")
 
-        # Top Bar: Title & Export Actions
-        title_bar = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
-        title_bar.pack(fill="x", pady=(SP_0, SP_10))
-
-        lbl_icon = tk.Label(
-            title_bar, text="BPB", font=FONT_LABEL,
-            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_6, pady=SP_2, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
-        )
-        lbl_icon.pack(side="left", padx=(SP_0, SP_12))
-
-        t_box = tk.Frame(title_bar, bg=BG_SURFACE_CARD)
-        t_box.pack(side="left", fill="y")
-
-        tk.Label(
-            t_box, text="LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)",
-            font=FONT_BOLD, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
-
-        lbl_bpb_subtitle = tk.Label(
-            t_box, text="Arsip historis seluruh faktur pembelian dan barang masuk yang sudah diterbitkan BPB (Read-Only)",
-            font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        )
-        lbl_bpb_subtitle.pack(anchor="w")
-        auto_wrap_label(lbl_bpb_subtitle)
-
-        # Top Right Buttons
-        btn_box = tk.Frame(title_bar, bg=BG_SURFACE_CARD)
-        btn_box.pack(side="right")
-
-        self.btn_detail = create_btn_primary(
-            btn_box, text="Lihat Rincian BPB",
-            command=self._view_selected_detail, padx=SP_16, pady=SP_6
-        )
-        self.btn_detail.pack(side="right", padx=(SP_6, SP_0))
-        self.btn_detail.configure(state="disabled")
-
-        btn_export = create_btn_secondary(
-            btn_box, text="Export Excel",
-            command=self._export_summary_excel, padx=SP_12, pady=SP_6
-        )
-        btn_export.pack(side="right")
-
-        # Filter Controls Row 1: Periode + Preset + Filter
+        # Filter Controls Row 1: Periode + Preset + Filter + Ekspor & Rincian (rata kanan)
         filt_row = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
         filt_row.pack(fill="x", pady=(scale_dpi(SP_2), scale_dpi(SP_8)))
 
@@ -586,7 +544,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
 
-        # Filter Controls Row 2: Supplier & Pencarian
+        # Filter Controls Row 2: Supplier, Pencarian & Ekspor/Rincian rata kanan
         filt_row2 = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
         filt_row2.pack(fill="x")
 
@@ -601,6 +559,19 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
             command=self._schedule_bpb_search
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
+
+        self.btn_detail = create_btn_primary(
+            filt_row2, text="Lihat Rincian BPB",
+            command=self._view_selected_detail, padx=SP_16, pady=SP_6
+        )
+        self.btn_detail.pack(side="right", padx=(SP_6, SP_0))
+        self.btn_detail.configure(state="disabled")
+
+        btn_export = create_btn_secondary(
+            filt_row2, text="Export Excel",
+            command=self._export_summary_excel, padx=SP_12, pady=SP_6
+        )
+        btn_export.pack(side="right")
 
         # ---------------------------------------------------------------------
         # 2. KPI SUMMARY CARDS

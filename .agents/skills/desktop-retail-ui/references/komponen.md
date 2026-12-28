@@ -144,3 +144,31 @@ Hanya `TablePaginator` (`views/pagination_helper.py`). Perbaiki di komponen itu,
 - Kartu pratinjau di tengah, jarak 16px ke kontrol atas dan tombol bawah.
 - Tombol: "Unggah Foto" dan "Hapus" jarak 8px; "Cetak Kartu Ini" satu-satunya primary; semua 40px.
 - Desain kartu (warna, ukuran, isi) adalah hasil cetak: jangan diubah tanpa persetujuan.
+
+## Header aplikasi (`main_window.py`)
+Semua informasi dan aksi yang ada dipertahankan.
+
+Tiga zona, tinggi 72px, padding 8px 16px, semuanya rata tengah vertikal:
+
+| Zona | Isi | Gaya |
+|---|---|---|
+| Kiri (melebar) | Nama toko; alamat dan telepon satu baris | Nama 16 bold `TEXT_PRIMARY`; alamat 12 `TEXT_SECONDARY`, dipotong dengan tooltip bila sempit |
+| Tengah | Jam dan tanggal | Jam 20 bold, tanggal 12; format `09.46.35 WIB`, `28 Des 2026` |
+| Kanan | Baris 1: Cabang (label + combobox), tombol "Siaga [Ctrl+L]". Baris 2: pengguna, station dan mode, shift, lisensi | Jarak 8px |
+
+- Tombol Siaga bergaya tombol secondary 32px, bukan badge kuning.
+- Status baris 2 berupa badge 24px sejajar, jarak 8px. Netral untuk pengguna dan lisensi. Warna hanya menurut kondisi: shift belum buka = warning, offline = warning, gangguan = error.
+- Combobox cabang cukup lebar untuk nama terpanjang.
+- Format jam sama dengan "Diperbarui" di topbar.
+- Topbar 48px: breadcrumb di kiri, "Segarkan [F5]" dan "Kiosk [F11]" secondary di kanan.
+- Lebar 1366px skala 125%: tidak ada yang bertumpuk atau terpotong.
+
+## Indikator loading (`widgets/loading_overlay.py`, `_on_global_ui_busy`)
+Pakai `LoadingOverlay` yang ada. Ganti indikator kecil di topbar dengan kartu di tengah.
+- Kartu di tengah **jendela aktif** (termasuk jendela laporan), bukan di tengah monitor. Lebar 360px, padding 24px, tepi `BORDER_DEFAULT`.
+- Judul 16 bold `TEXT_PRIMARY`, keterangan 14 `TEXT_SECONDARY`, progressbar 312x8px `COLOR_PRIMARY`. Tanpa warna khusus lain; gagal ditampilkan lewat `PageStateOverlay`.
+- Muncul setelah proses 400ms; sekali muncul tampil minimal 500ms agar tidak berkedip.
+- **Menutup layar:** buka halaman, muat laporan, simpan, ekspor, cetak, sinkron.
+- **Tidak menutup layar:** pencarian saat mengetik, scan barcode dan aksi kasir, pindah halaman tabel, penyegaran otomatis. Cukup status di dekat tabel. Fokus tidak boleh berpindah.
+- Judul menyebut prosesnya ("Menyimpan data..."). Proses lama punya tombol Batal hanya bila benar-benar bisa dibatalkan.
+- Selalu hilang saat sukses, gagal, maupun jendela ditutup. Proses tetap di thread latar agar animasi berjalan.

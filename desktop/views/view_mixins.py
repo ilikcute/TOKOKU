@@ -2,6 +2,7 @@ import tkinter as tk
 import customtkinter as ctk
 from typing import Optional, Union, List, Dict, Any
 
+from desktop.api_client import non_blocking_busy
 from desktop.locale_id import get_today_wib
 from desktop.styles import (
     BG_SURFACE_CARD,
@@ -113,7 +114,11 @@ class SearchDebounceMixin:
         if not hasattr(self, "_debounce_job_attrs") or self._debounce_job_attrs is None:
             self._debounce_job_attrs = set()
         self._debounce_job_attrs.add(job_attr)
-        new_job = self.after(delay_ms, callback)
+        def _run_debounced():
+            with non_blocking_busy():
+                callback()
+
+        new_job = self.after(delay_ms, _run_debounced)
         setattr(self, job_attr, new_job)
 
     def cancel_debounce(self, job_attr: str = "_search_job"):

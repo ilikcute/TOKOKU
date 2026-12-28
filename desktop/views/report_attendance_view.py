@@ -171,29 +171,7 @@ class ReportAttendanceView(tk.Frame):
         tb_box = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         tb_box.pack(fill="x")
 
-        # Row 1: Judul Halaman & Tombol Aksi Ekspor/Cetak
-        r1 = tk.Frame(tb_box, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, SP_8))
-
-        lbl_title = tk.Label(
-            r1, text="Laporan Rekapitulasi Absensi & Kehadiran Karyawan",
-            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
-        )
-        lbl_title.pack(side="left")
-
-        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data, size="sm")
-        btn_refresh.pack(side="right")
-
-        btn_print = create_btn_primary(r1, text="Cetak Rekap A4", command=self._print_html_report, size="sm")
-        btn_print.pack(side="right", padx=(0, SP_6))
-
-        btn_excel = create_btn_secondary(r1, text="Export Excel", command=self._export_excel, size="sm")
-        btn_excel.pack(side="right", padx=(0, SP_6))
-
-        btn_csv = create_btn_outline(r1, text="CSV", command=self._export_csv, size="sm")
-        btn_csv.pack(side="right", padx=(0, SP_6))
-
-        # Row 2: Periode Tanggal + Tombol Terapkan
+        # Row 1: Periode Tanggal + Tombol Terapkan (+ Cetak & Ekspor rata kanan)
         r2 = tk.Frame(tb_box, bg=BG_SURFACE_CARD)
         r2.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
@@ -220,6 +198,15 @@ class ReportAttendanceView(tk.Frame):
             act_box, create_btn_secondary, text="Terapkan", command=self._on_search,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
+
+        btn_print = create_btn_primary(r2, text="Cetak Rekap A4", command=self._print_html_report, size="sm")
+        btn_print.pack(side="right", padx=(SP_6, 0))
+
+        btn_excel = create_btn_secondary(r2, text="Export Excel", command=self._export_excel, size="sm")
+        btn_excel.pack(side="right", padx=(SP_6, 0))
+
+        btn_csv = create_btn_outline(r2, text="CSV", command=self._export_csv, size="sm")
+        btn_csv.pack(side="right")
 
         # Row 3: Filter Toko, Bagian, Status & Pencarian
         r3 = tk.Frame(tb_box, bg=BG_SURFACE_CARD)

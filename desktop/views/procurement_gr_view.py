@@ -65,7 +65,7 @@ from desktop.design_system import (
     ds_filter_label,
     ds_search_entry,
 )
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog
 from desktop.views.datepicker_modal import DatePickerModal
@@ -1703,7 +1703,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 if is_widget_alive(dlg) and s_items:
                     cb_add_prod.set_items(s_items)
 
-            run_in_background(_fetch_supp_prods, on_done=_on_supp_prods_loaded, root=dlg)
+            with non_blocking_busy():
+                run_in_background(_fetch_supp_prods, on_done=_on_supp_prods_loaded, root=dlg)
 
             _refresh_gr_table()
 
@@ -1779,7 +1780,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 if not dlg.winfo_exists(): return
                 btn_refresh_pos.configure(state="normal", text="Segarkan")
                 messagebox.showerror("Error", f"Gagal memuat PO: {e}", parent=dlg)
-            run_in_background(_task, on_done=_done, on_error=_err, root=dlg)
+            with non_blocking_busy():
+                run_in_background(_task, on_done=_done, on_error=_err, root=dlg)
 
         btn_refresh_pos.configure(command=_do_reload_pos)
 
