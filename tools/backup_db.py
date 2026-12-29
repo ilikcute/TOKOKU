@@ -355,7 +355,7 @@ def _run_subprocess_cancellable(cmd: list, stdin_file=None, timeout_sec: int = 1
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-    with tempfile.TemporaryFile(mode="w+b") as err_tmp:
+    with tempfile.TemporaryFile(mode="w+b", dir=_private_runtime_dir("tmp")) as err_tmp:
         proc = subprocess.Popen(cmd, stderr=err_tmp, **kwargs)
         deadline = time.monotonic() + max(10, int(timeout_sec or 1800))
         try:

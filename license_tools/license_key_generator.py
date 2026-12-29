@@ -6,8 +6,17 @@ from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-# Add project root to sys.path
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+# Deteksi apakah berjalan sebagai file EXE PyInstaller beku (frozen) atau script biasa
+if getattr(sys, "frozen", False):
+    APP_DIR = os.path.dirname(os.path.abspath(sys.executable))
+    BUNDLE_DIR = getattr(sys, "_MEIPASS", APP_DIR)
+    # Pada build --onefile, __file__ ada di %TEMP%\_MEIxxx; induk dist\ adalah PROJECT_ROOT
+    PROJECT_ROOT = os.path.dirname(APP_DIR)
+else:
+    APP_DIR = os.path.dirname(os.path.abspath(__file__))
+    BUNDLE_DIR = APP_DIR
+    PROJECT_ROOT = os.path.abspath(os.path.join(APP_DIR, ".."))
+
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
@@ -34,22 +43,25 @@ except ImportError:
 import shutil
 import tempfile
 
-# Deteksi apakah berjalan sebagai file EXE PyInstaller beku (frozen) atau script biasa
-if getattr(sys, "frozen", False):
-    APP_DIR = os.path.dirname(os.path.abspath(sys.executable))
-    BUNDLE_DIR = getattr(sys, "_MEIPASS", APP_DIR)
-else:
-    APP_DIR = os.path.dirname(os.path.abspath(__file__))
-    BUNDLE_DIR = APP_DIR
-
 TOOL_DIR = APP_DIR
 DEFAULT_PIN = "2026"
-CONFIG_FILE_PATH = os.path.join(APP_DIR, ".dev_config.json")
+
+
+def get_dev_config_dir() -> str:
+    """Direktori konfigurasi developer di luar folder dist/ agar aman & tahan rebuild."""
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return os.path.join(base, "TOKOKU_DevSuite")
+
+
+CONFIG_DIR = get_dev_config_dir()
+CONFIG_FILE_PATH = os.path.join(CONFIG_DIR, ".dev_config.json")
+PRIVATE_KEY_FILE_PATH = os.path.join(CONFIG_DIR, ".dev_private_key")
 
 
 def get_config_candidates():
     candidates = [
         CONFIG_FILE_PATH,
+        os.path.join(APP_DIR, ".dev_config.json"),
         os.path.join(PROJECT_ROOT, "license_tools", ".dev_config.json"),
         os.path.join(PROJECT_ROOT, ".dev_config.json"),
     ]
@@ -153,22 +165,37 @@ def _verify_stored_pin(pin_input: str, cfg: dict) -> bool:
 
 
 def save_dev_config(cfg: dict):
+    os.makedirs(os.path.dirname(CONFIG_FILE_PATH), exist_ok=True, **({} if os.name == "nt" else {"mode": 0o700}))
+    tmp_cfg = CONFIG_FILE_PATH + ".tmp"
+    with open(tmp_cfg, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2)
     try:
-        tmp_cfg = CONFIG_FILE_PATH + ".tmp"
-        with open(tmp_cfg, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
-        try:
-            os.chmod(tmp_cfg, 0o600)
-        except OSError:
-            pass
-        os.replace(tmp_cfg, CONFIG_FILE_PATH)
-        try:
-            from desktop.secrets_store import _restrict_windows_acl
-            _restrict_windows_acl(CONFIG_FILE_PATH)
-        except Exception:
-            pass
-    except Exception as e:
-        print(f"Failed to save dev config: {e}")
+        os.chmod(tmp_cfg, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp_cfg, CONFIG_FILE_PATH)
+    try:
+        from desktop.secrets_store import _restrict_windows_acl
+        _restrict_windows_acl(CONFIG_FILE_PATH)
+    except Exception:
+        pass
+
+
+def validate_private_key_hex(priv_hex: str) -> None:
+    """Validasi format hex 64-char dan kecocokan public key dengan aplikasi TOKOKU."""
+    if len(priv_hex) != 64:
+        raise ValueError("Private key Ed25519 harus berupa string heksadesimal 64 karakter (32 bytes).")
+    try:
+        raw = bytes.fromhex(priv_hex)
+    except ValueError:
+        raise ValueError("Private key harus berisi karakter heksadesimal yang valid (0-9, a-f).")
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    pub_hex = ed25519.Ed25519PrivateKey.from_private_bytes(raw).public_key().public_bytes(
+        Encoding.Raw, PublicFormat.Raw
+    ).hex()
+    if pub_hex.lower() != MASTER_ED25519_PUBLIC_KEY_HEX.lower():
+        raise ValueError("Private key tidak cocok dengan Public Key resmi aplikasi TOKOKU.")
 
 
 def get_developer_private_key() -> str:
@@ -177,7 +204,7 @@ def get_developer_private_key() -> str:
     if priv_env and len(priv_env.strip()) == 64:
         return priv_env.strip()
 
-    search_dirs = [APP_DIR, os.path.join(PROJECT_ROOT, "license_tools"), PROJECT_ROOT]
+    search_dirs = [CONFIG_DIR, APP_DIR, os.path.join(PROJECT_ROOT, "license_tools"), PROJECT_ROOT]
     for d in search_dirs:
         key_file = os.path.join(d, ".dev_private_key")
         if os.path.exists(key_file):
@@ -236,11 +263,13 @@ def load_license_logs() -> list:
 
 def save_license_logs(logs: list):
     log_path = get_log_file_path()
-    try:
-        with open(log_path, "w", encoding="utf-8") as f:
-            json.dump(logs, f, indent=2)
-    except Exception as e:
-        print(f"Failed to save license logs: {e}")
+    log_dir = os.path.dirname(log_path)
+    if log_dir:
+        os.makedirs(log_dir, exist_ok=True)
+    tmp_log = log_path + ".tmp"
+    with open(tmp_log, "w", encoding="utf-8") as f:
+        json.dump(logs, f, indent=2)
+    os.replace(tmp_log, log_path)
 
 
 def append_license_log(entry: dict):
@@ -648,8 +677,15 @@ class LicenseKeyGeneratorApp(tk.Tk):
             "serial_key": serial_key,
             "signature": signature
         }
-        append_license_log(log_entry)
-        self._load_history_table()
+        try:
+            append_license_log(log_entry)
+            self._load_history_table()
+        except Exception as e:
+            messagebox.showwarning(
+                "Log Tidak Tersimpan",
+                f"Serial key berhasil dibuat, tetapi riwayat lokal gagal disimpan:\n{e}",
+                parent=self,
+            )
 
     def _copy_key_to_clipboard(self):
         key = self.lbl_serial_key.cget("text")
@@ -738,42 +774,41 @@ class LicenseKeyGeneratorApp(tk.Tk):
             new_key = ent_key.get().strip()
 
             if new_key:
-                if len(new_key) != 64:
-                    messagebox.showerror(
-                        "Format Salah",
-                        "Private key Ed25519 harus berupa string heksadesimal 64 karakter (32 bytes).",
-                        parent=dlg
-                    )
-                    return
                 try:
-                    bytes.fromhex(new_key)
-                except ValueError:
-                    messagebox.showerror(
-                        "Format Salah",
-                        "Private key harus berisi karakter heksadesimal yang valid (0-9, a-f).",
-                        parent=dlg
-                    )
+                    validate_private_key_hex(new_key)
+                except ValueError as e:
+                    messagebox.showerror("Private Key Tidak Valid", str(e), parent=dlg)
                     return
 
             if new_pin:
                 self.cfg["pin_hash"] = _hash_pin_pbkdf2(new_pin)
                 self.cfg.pop("pin", None)
             self.cfg["default_app_code"] = new_app
-            if new_key:
-                key_path = os.path.join(APP_DIR, ".dev_private_key")
-                with open(key_path, "w", encoding="utf-8") as kf:
-                    kf.write(new_key)
-                try:
-                    os.chmod(key_path, 0o600)
-                except OSError:
-                    pass
-                try:
-                    from desktop.secrets_store import _restrict_windows_acl
-                    _restrict_windows_acl(key_path)
-                except Exception:
-                    pass
-                self.cfg.pop("license_private_key_hex", None)
-            save_dev_config(self.cfg)
+            try:
+                if new_key:
+                    os.makedirs(os.path.dirname(PRIVATE_KEY_FILE_PATH), exist_ok=True, **({} if os.name == "nt" else {"mode": 0o700}))
+                    tmp_key = PRIVATE_KEY_FILE_PATH + ".tmp"
+                    with open(tmp_key, "w", encoding="utf-8") as kf:
+                        kf.write(new_key)
+                    try:
+                        os.chmod(tmp_key, 0o600)
+                    except OSError:
+                        pass
+                    os.replace(tmp_key, PRIVATE_KEY_FILE_PATH)
+                    try:
+                        from desktop.secrets_store import _restrict_windows_acl
+                        _restrict_windows_acl(PRIVATE_KEY_FILE_PATH)
+                    except Exception:
+                        pass
+                    self.cfg.pop("license_private_key_hex", None)
+                save_dev_config(self.cfg)
+            except Exception as e:
+                messagebox.showerror(
+                    "Gagal Menyimpan",
+                    f"Pengaturan tidak dapat disimpan:\n{e}",
+                    parent=dlg,
+                )
+                return
             self._refresh_key_status_badge()
             messagebox.showinfo("Berhasil", "Pengaturan developer berhasil disimpan (PIN ter-hash & Key terlindungi ACL)!", parent=dlg)
             dlg.destroy()
@@ -1016,7 +1051,11 @@ class LicenseKeyGeneratorApp(tk.Tk):
         logs = load_license_logs()
         if 0 <= idx < len(logs):
             logs.pop(idx)
-            save_license_logs(logs)
+            try:
+                save_license_logs(logs)
+            except Exception as e:
+                messagebox.showerror("Gagal Menghapus", f"Perubahan log gagal disimpan:\n{e}", parent=self)
+                return
             self._load_history_table()
             messagebox.showinfo("Terhapus", "Catatan lisensi berhasil dihapus dari log lokal.", parent=self)
 

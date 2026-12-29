@@ -7,7 +7,8 @@
 - Validasi, izin role, dan cabang diperiksa di server.
 
 ## Panggilan API (WAJIB)
-- Berjalan di worker thread (lihat performa.md), dengan timeout.
+- Berjalan di worker thread lewat `run_in_background` (lihat performa.md), dengan timeout.
+- Load list, tabel, dan report **wajib** `channel=` agar respons lama tidak menimpa respons baru.
 - Bedakan pesan: server tidak terjangkau, sesi habis, tidak berizin, data tidak valid, error server.
 - Daftar data memakai pagination dan filter di server.
 

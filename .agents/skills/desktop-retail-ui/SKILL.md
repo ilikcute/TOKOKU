@@ -79,7 +79,7 @@ Impor dari `desktop/styles.py`:
 - Spasi: `SP_4` sampai `SP_64` dari `desktop/spacing.py`. Jangan memakai alias transisi `SP_2/6/10/14/20` di kode baru.
 - Font: `font_px(px, weight)`. Ukuran: caption 12, tabel/input 14, H3 16 bold, H2 24 bold, total 32 bold atau lebih. Konstanta `FONT_*` berukuran point dimigrasi hanya bila diminta.
 - Ukuran dan DPI: `scale_dpi()`.
-- Tombol: `UIButton` atau `create_btn_*` dari `views/button_helper.py`. Simpan memakai primary, bukan `create_btn_success`. Aksi utama memakai `size="md"` secara eksplisit.
+- Tombol: `UIButton` atau `create_btn_*` dari `views/button_helper.py`. `create_btn_success` boleh tetap di kode lama; untuk tombol Simpan / Posting / Bayar **baru** wajib `create_btn_primary` (bukan success). Aksi utama memakai `size="md"` secara eksplisit.
 - Jangan dipakai di UI baru: `BG_MODAL_HEADER`, `COLOR_PURPLE`, token banner gelap (`BG_DARK_*`).
 - `PRINT_INK_BLACK` dan warna cetak hanya untuk pratinjau dan hasil cetak.
 

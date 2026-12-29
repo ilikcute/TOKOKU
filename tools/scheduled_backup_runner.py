@@ -100,7 +100,18 @@ def run_scheduled_backup():
         logging.info("Penjadwalan backup berstatus NON-AKTIF (enabled=False). Eksekusi dilewati.")
         return 0
 
-    from tools.backup_db import run_full_backup, ensure_writable_output_dir
+    import tempfile
+    from tools.backup_db import run_full_backup, ensure_writable_output_dir, _private_runtime_dir
+
+    try:
+        with tempfile.TemporaryFile(mode="w+b"):
+            pass
+    except Exception:
+        # Proses Task Scheduler Low Integrity tidak bisa menulis Temp OS; alihkan ke dir aman proyek
+        safe_tmp = _private_runtime_dir("tmp")
+        tempfile.tempdir = safe_tmp
+        os.environ["TEMP"] = safe_tmp
+        os.environ["TMP"] = safe_tmp
 
     dest_dir = cfg.get("destination_dir", "backups")
     if not os.path.isabs(dest_dir):

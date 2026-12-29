@@ -15,7 +15,7 @@ Cari nota, pilih item, qty tidak melebihi sisa yang bisa diretur, alasan wajib, 
 Hanya item, qty, harga, total, kembalian, dan promo. Tanpa harga beli, margin, atau data pelanggan lain. Terbaca dari jarak jauh.
 
 ## Pembayaran
-- Metode: CASH, QRIS, DEBIT, CREDIT, TRANSFER, POINT, SPLIT.
+- Metode di tombol kasir saat ini: CASH, QRIS, DEBIT, CREDIT, POINT, SPLIT (lihat `pos_view.py`). Jangan menambah metode (mis. TRANSFER) di UI tanpa diminta dan tanpa ada di kode.
 - Split: tiap baris metode dan nominal, total dibayar dan sisa selalu terlihat, Selesai nonaktif selama sisa > 0.
 - Poin: saldo dan nilai tukar terlihat. PPN inklusif/eksklusif diberi label, tarif dari sistem, bukan teks tetap di UI.
 - Enter di kolom bayar atau F12 menyelesaikan, Delete menghapus item keranjang.

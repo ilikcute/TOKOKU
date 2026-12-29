@@ -7,7 +7,7 @@ Respons klik/ketik < 100ms, buka layar < 1 detik, hasil pencarian < 300ms setela
 - Database, jaringan, cetak, ekspor, dan proses file tidak berjalan di main thread.
 - Widget hanya disentuh main thread. Worker menaruh hasil di `queue.Queue`, main thread mengambilnya lewat `after()`.
 - Koneksi database tidak dibagi antar thread.
-- Beri nomor permintaan, abaikan hasil lama. Abaikan hasil bila layar sudah ditutup.
+- Setiap `run_in_background` yang mengisi list, tabel, atau laporan **wajib** memakai `channel=` (string stabil per layar/aksi, mis. `"report_sales:load"`). Hasil channel yang sama menimpa yang lama; abaikan hasil bila layar sudah ditutup.
 - Error worker ditampilkan ke user dan dicatat di log, tidak ditelan.
 - Selama proses, tombol pemicu disabled. Transaksi punya ID unik agar tidak tersimpan dua kali.
 

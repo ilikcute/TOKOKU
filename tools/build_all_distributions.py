@@ -100,11 +100,29 @@ def clean_dist_temporary(keep_final_setups=True):
                 except Exception:
                     pass
                 continue
-            if f.endswith(".zip") or f.startswith("Setup_TOKOKU_POS") or f in ("Setup_Client.exe", "Setup_Server.exe", "TOKOKU_POS.exe", "Migrasi_Database_Produksi_TOKOKU.exe", ".dev_config.json"):
+            if f.endswith(".zip") or f.startswith("Setup_TOKOKU_POS") or f in ("Setup_Client.exe", "Setup_Server.exe", "TOKOKU_POS.exe", "Migrasi_Database_Produksi_TOKOKU.exe", ".dev_config.json", ".dev_private_key"):
                 try:
                     os.remove(p)
                 except Exception:
                     pass
+
+
+PREBUILD_TEST_TARGETS = [
+    "tests/test_feature_registry_single_source_of_truth.py",
+    "tests/test_endpoint_auth_guards.py",
+    "tests/test_license_key_generator_dev_tool.py",
+]
+
+
+def run_prebuild_tests():
+    """Menjalankan test inti sebelum build EXE; jika gagal, build dihentikan."""
+    log("MEMULAI TAHAP 0: Menjalankan pre-build test suite...")
+    t0 = time.time()
+    cmd = [sys.executable, "-m", "pytest", *PREBUILD_TEST_TARGETS, "-q"]
+    res = subprocess.run(cmd, cwd=PROJECT_ROOT)
+    if res.returncode != 0:
+        raise RuntimeError(f"Pre-build test gagal (exit code {res.returncode}). Build EXE dibatalkan!")
+    log(f"Pre-build test lulus ({time.time() - t0:.1f}s).")
 
 
 def build_pos_app():
@@ -113,6 +131,12 @@ def build_pos_app():
     spec_path = os.path.join(PROJECT_ROOT, "tokoku_pos.spec")
     if not os.path.exists(spec_path):
         raise FileNotFoundError(f"File spec tidak ditemukan: {spec_path}")
+
+    # Bersihkan dist/TOKOKU_POS sebelum build agar tidak menyisakan file lama (gagal keras bila terkunci)
+    target_pos = os.path.join(DIST_DIR, "TOKOKU_POS")
+    if os.path.exists(target_pos):
+        log("Membersihkan folder dist/TOKOKU_POS lama...")
+        shutil.rmtree(target_pos)
 
     work_dir = os.path.join(tempfile.gettempdir(), "tokoku_pyi_work", "pos")
     os.makedirs(work_dir, exist_ok=True)
@@ -130,20 +154,25 @@ def build_pos_app():
     if res.returncode != 0:
         raise RuntimeError(f"PyInstaller build failed with exit code {res.returncode}")
 
-    # Salin file terkompilasi dari TOKOKU_POS_Build ke dist/TOKOKU_POS
+    # Salin file terkompilasi dari TOKOKU_POS_Build ke dist/TOKOKU_POS (hentikan build bila gagal)
     build_src = os.path.join(DIST_DIR, "TOKOKU_POS_Build")
-    target_pos = os.path.join(DIST_DIR, "TOKOKU_POS")
     if os.path.exists(build_src):
+        if os.path.exists(target_pos):
+            shutil.rmtree(target_pos)
         os.makedirs(target_pos, exist_ok=True)
         for root, dirs, files in os.walk(build_src):
             rel = os.path.relpath(root, build_src)
             dest_dir = os.path.join(target_pos, rel) if rel != "." else target_pos
             os.makedirs(dest_dir, exist_ok=True)
             for f in files:
+                src_path = os.path.join(root, f)
+                dst_path = os.path.join(dest_dir, f)
                 try:
-                    shutil.copy2(os.path.join(root, f), os.path.join(dest_dir, f))
-                except Exception:
-                    pass
+                    shutil.copy2(src_path, dst_path)
+                except Exception as exc:
+                    raise RuntimeError(
+                        f"Gagal menyalin file build '{src_path}' ke '{dst_path}': {exc}"
+                    ) from exc
 
     log(f"Kompilasi TOKOKU POS selesai ({time.time() - t0:.1f}s).")
     app_exe = os.path.join(target_pos, "TOKOKU_POS.exe")
@@ -255,13 +284,14 @@ def build_license_generator():
     if res.returncode != 0:
         raise RuntimeError("Build TOKOKU_License_Generator.exe gagal!")
     
-    # Pastikan .dev_config.json tidak ikut disalin ke dist/ agar private key Ed25519 tidak bocor
-    stale_dev_cfg = os.path.join(DIST_DIR, ".dev_config.json")
-    if os.path.exists(stale_dev_cfg):
-        try:
-            os.remove(stale_dev_cfg)
-        except OSError:
-            pass
+    # Pastikan file kunci developer tidak ikut tertinggal di dist/ agar private key Ed25519 tidak bocor
+    for stale_name in (".dev_config.json", ".dev_private_key"):
+        stale_path = os.path.join(DIST_DIR, stale_name)
+        if os.path.exists(stale_path):
+            try:
+                os.remove(stale_path)
+            except OSError:
+                pass
 
     log(f"TOKOKU_License_Generator.exe selesai ({time.time() - t0:.1f}s).")
 
@@ -337,6 +367,9 @@ def main():
             "Pastikan Inno Setup 7 sudah terpasang di komputer Anda."
         )
     log(f"Inno Setup Compiler terdeteksi: {iscc}")
+
+    # 0. Jalankan test inti sebelum build; gagal = berhenti
+    run_prebuild_tests()
 
     # 1. Bersihkan dist dari sisa build lama
     clean_dist_temporary(keep_final_setups=False)

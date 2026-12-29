@@ -774,11 +774,11 @@ def create_purchase_request(
             )
 
     from app.services.document_number_service import generate_procurement_number
-    max_retries = 3
+    max_retries = 4
 
     for attempt in range(max_retries):
         try:
-            req_no = generate_procurement_number(db, "PR", store_id=payload.store_id, with_salt=(attempt > 0))
+            req_no = generate_procurement_number(db, "PR", store_id=payload.store_id, with_salt=(attempt >= max_retries - 1))
 
             new_pr = PurchaseRequest(
                 request_no=req_no,
@@ -846,7 +846,7 @@ def create_purchase_request(
                         "request_no": winning_pr.request_no,
                         "supplier_id": winning_pr.supplier_id
                     }
-            if attempt < max_retries - 1 and ("request_no" in str(ie).lower() or "unique" in str(ie).lower()):
+            if attempt < max_retries - 1 and any(k in str(ie).lower() for k in ("request_no", "unique", "duplicate entry")):
                 continue
             raise HTTPException(
                 status_code=409,
@@ -1378,7 +1378,7 @@ def create_purchase_order(
     )
 
     from app.services.document_number_service import generate_procurement_number
-    max_retries = 3
+    max_retries = 4
 
     for attempt in range(max_retries):
         try:
@@ -1393,7 +1393,7 @@ def create_purchase_order(
                         detail=f"Purchase Request '{ref_pr.request_no}' berstatus '{ref_pr.status.value}'. Hanya PR berstatus APPROVED yang dapat diterbitkan menjadi PO!"
                     )
 
-            po_no = generate_procurement_number(db, "PO", store_id=payload.store_id, with_salt=(attempt > 0))
+            po_no = generate_procurement_number(db, "PO", store_id=payload.store_id, with_salt=(attempt >= max_retries - 1))
 
             pr_ref_no = None
             if ref_pr:
@@ -1458,7 +1458,7 @@ def create_purchase_order(
                         "id": winning_po.id,
                         "po_no": winning_po.po_no
                     }
-            if attempt < max_retries - 1 and ("po_no" in str(ie).lower() or "unique" in str(ie).lower()):
+            if attempt < max_retries - 1 and any(k in str(ie).lower() for k in ("po_no", "unique", "duplicate entry")):
                 continue
             logger.error(f"[PO] IntegrityError saat membuat PO: {ie}", exc_info=True)
             raise HTTPException(
@@ -1709,7 +1709,7 @@ def create_goods_receipt(
         raise HTTPException(status_code=400, detail="Daftar barang yang diterima tidak boleh kosong!")
 
     from app.services.document_number_service import generate_procurement_number
-    max_retries = 3
+    max_retries = 4
 
     for attempt in range(max_retries):
         try:
@@ -1721,7 +1721,7 @@ def create_goods_receipt(
                 if po.status not in (POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED):
                     raise HTTPException(status_code=400, detail=f"PO #{po.po_no} memiliki status '{po.status.value}', tidak dapat diproses BPB lagi!")
 
-            use_salt = (attempt > 0)
+            use_salt = (attempt >= max_retries - 1)
             receipt_no = generate_procurement_number(
                 db, "BPB", store_id=payload.store_id, with_salt=use_salt
             )
@@ -2389,11 +2389,11 @@ def create_purchase_return(
         requested_qty_by_prod[itm.product_id] = requested_qty_by_prod.get(itm.product_id, Decimal("0.000")) + Decimal(str(itm.return_qty))
 
     from app.services.document_number_service import generate_procurement_number
-    max_retries = 3
+    max_retries = 4
 
     for attempt in range(max_retries):
         try:
-            use_salt = (attempt > 0)
+            use_salt = (attempt >= max_retries - 1)
             return_no = generate_procurement_number(
                 db, "RET", store_id=payload.store_id, with_salt=use_salt
             )
@@ -2812,7 +2812,7 @@ def create_purchase_return(
                         "tax_amount": win_tax,
                         "grand_total": round(win_total + win_tax, 2)
                     }
-            if attempt < max_retries - 1 and ("return_no" in str(ie).lower() or "unique" in str(ie).lower()):
+            if attempt < max_retries - 1 and any(k in str(ie).lower() for k in ("return_no", "unique", "duplicate entry")):
                 time.sleep(0.05 * (attempt + 1))
                 continue
             logger.error(f"[RETUR BELI] IntegrityError saat membuat retur pembelian: {ie}", exc_info=True)

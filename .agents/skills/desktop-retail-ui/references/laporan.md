@@ -10,7 +10,7 @@
 ## Aturan (WAJIB)
 - Muat data lewat `run_in_background()` dengan `channel` agar hasil lama tidak menimpa hasil baru.
 - Tabel data memakai `TablePaginator`. Laporan keuangan berbentuk hierarki boleh tanpa pagination.
-- Total dan ekspor mencakup **seluruh hasil filter**, bukan hanya halaman yang tampil. Verifikasi ini saat audit.
+- Total dan ekspor mencakup **seluruh hasil filter**, bukan hanya halaman yang tampil. Verifikasi saat audit: ringkasan/total dan ekspor harus memakai dataset penuh (mis. `self.report_data` / hasil API), **bukan** `paginator.get_slice()` atau baris yang sedang tampil di Treeview.
 - Teks kiri, angka kanan. Negatif pada laporan keuangan dalam kurung.
 - Filter yang dipakai tercantum di hasil ekspor dan cetak.
 - Ekspor lewat `desktop/export_helper.py` (termasuk sanitasi sel), jangan menulis penulis file baru.

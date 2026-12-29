@@ -260,3 +260,19 @@ def test_sparse_daily_stock_snapshot_and_compact_idle_rows():
         ).delete(synchronize_session=False)
         db.commit()
         db.close()
+
+
+def test_run_subprocess_cancellable_uses_private_runtime_tmp_when_os_temp_unusable(tmp_path, monkeypatch):
+    import sys
+    from tools import backup_db
+
+    safe_tmp = tmp_path / "safe_tmp"
+    safe_tmp.mkdir()
+    monkeypatch.setattr(backup_db, "_private_runtime_dir", lambda *parts: str(safe_tmp))
+    monkeypatch.setattr(backup_db.tempfile, "gettempdir", lambda: (_ for _ in ()).throw(FileNotFoundError("No usable temporary directory")))
+
+    rc, err_out = backup_db._run_subprocess_cancellable(
+        [sys.executable, "-c", "import sys; sys.stderr.write('ok')"]
+    )
+    assert rc == 0
+    assert err_out == "ok"
