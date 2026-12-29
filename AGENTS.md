@@ -35,5 +35,6 @@ Never cut: validation at trust boundaries, error handling that prevents data los
 
 - Engineering rules, architecture and invariants: `gemini.md`.
 - Any UI work (screen, dialog, form, table, theme, print preview, slow or frozen UI): read `.agents/skills/desktop-retail-ui/SKILL.md` and the references it points to before editing. It wins over other documents and docstrings on appearance.
+- Any database, query, model, migration, index, transaction, sync, report, export, import, EXE build, security, credential, or slow/hang/deadlock/duplicate/stock-mismatch work: read `.agents/skills/retail-db-performance/SKILL.md` and the references it points to before editing.
 - "Smallest change" limits how much code you write, not what the skill requires: still audit first, fix shared components at the source, and verify.
 - For UI work the skill's report (per rule: Lolos, Gagal, Belum diuji) replaces the one-or-two-line ending above.

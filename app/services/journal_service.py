@@ -530,7 +530,20 @@ def post_eod_batch(
 
     # C. Penjualan Bruto (KREDIT - Akun 4101) & D. Utang PPN (KREDIT - Akun 2103)
     tot_sales_credit = quantize_money((tot_grand_total + tot_discount) - tot_tax)
-    _append_signed_line("4101", -tot_sales_credit, f"Pendapatan Penjualan Barang Bruto {closing_date}")
+    if tot_sales_credit > Decimal("0.00"):
+        lines.append({
+            "account_code": "4101",
+            "debit": Decimal("0.00"),
+            "credit": tot_sales_credit,
+            "description": f"Pendapatan Penjualan Barang Bruto {closing_date}"
+        })
+    elif tot_sales_credit < Decimal("0.00"):
+        lines.append({
+            "account_code": "4101",
+            "debit": abs(tot_sales_credit),
+            "credit": Decimal("0.00"),
+            "description": f"Koreksi Pendapatan Penjualan Barang Bruto {closing_date}"
+        })
 
     # D. Pajak Transaksi PPN (KREDIT)
     if tot_tax > Decimal("0.00"):

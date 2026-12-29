@@ -33,6 +33,7 @@ from desktop.styles import (
     font_px,
     format_rupiah,
     is_widget_alive,
+    render_qr_pil_image,
     scale_dpi,
     setup_treeview_zebra_striping,
     get_zebra_tag,
@@ -127,6 +128,9 @@ class CustomerDisplayWindow(tk.Toplevel):
         # 2. Container Konten Utama (Dinavigasi berdasarkan State)
         self.content_container = tk.Frame(self, bg=BG_MAIN)
         self.content_container.pack(fill="both", expand=True, padx=12, pady=8)
+        self._last_qris_payload = ""
+        self._last_qris_target_px = 0
+        self.content_container.bind("<Configure>", self._on_content_configure, add="+")
 
         # 2A. View: WELCOME IDLE
         self.view_welcome = tk.Frame(self.content_container, bg=BG_MAIN)
@@ -230,7 +234,7 @@ class CustomerDisplayWindow(tk.Toplevel):
             fg=COLOR_CYAN,
             bg=BG_MAIN,
         )
-        self.lbl_qris_title.pack(pady=(16, 4))
+        self.lbl_qris_title.pack(pady=(8, 2))
 
         self.lbl_qris_amount = tk.Label(
             self.view_qris,
@@ -239,10 +243,19 @@ class CustomerDisplayWindow(tk.Toplevel):
             fg=COLOR_YELLOW_HOVER,
             bg=BG_MAIN,
         )
-        self.lbl_qris_amount.pack(pady=4)
+        self.lbl_qris_amount.pack(pady=(0, 6))
 
-        self.lbl_qris_image = tk.Label(self.view_qris, bg=BG_MAIN)
-        self.lbl_qris_image.pack(pady=8)
+        self.lbl_qris_image = tk.Label(
+            self.view_qris,
+            bg="#FFFFFF",
+            padx=12,
+            pady=12,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+        )
+        self.lbl_qris_image.pack(pady=4)
 
         self.lbl_qris_hint = tk.Label(
             self.view_qris,
@@ -252,7 +265,7 @@ class CustomerDisplayWindow(tk.Toplevel):
             bg=BG_MAIN,
             justify="center",
         )
-        self.lbl_qris_hint.pack(pady=8)
+        self.lbl_qris_hint.pack(pady=(6, 8))
 
         # 2D. View: SUCCESS (Kembalian & Ucapan Terima Kasih)
         self.view_success = tk.Frame(self.content_container, bg=BG_MAIN)
@@ -440,31 +453,40 @@ class CustomerDisplayWindow(tk.Toplevel):
         if children:
             self.tree_cart.see(children[-1])
 
+    def _compute_qris_target_px(self) -> int:
+        ch = self.content_container.winfo_height()
+        cw = self.content_container.winfo_width()
+        if ch > 200 and cw > 200:
+            return max(360, min(560, ch - 130, cw - 80))
+        return 400
+
+    def _on_content_configure(self, _event=None):
+        if self.current_state != self.STATE_QRIS or not self._last_qris_payload:
+            return
+        target_px = self._compute_qris_target_px()
+        if abs(target_px - self._last_qris_target_px) >= 40:
+            self._render_qris_image()
+
+    def _render_qris_image(self):
+        target_px = self._compute_qris_target_px()
+        self._last_qris_target_px = target_px
+        try:
+            img = render_qr_pil_image(self._last_qris_payload, target_px=target_px, border=4, min_box_size=5)
+            self._qr_image_ref = ImageTk.PhotoImage(img, master=self)
+            self.lbl_qris_image.configure(image=self._qr_image_ref, text="", bg="#FFFFFF")
+        except Exception as err:
+            logger.error(f"Gagal generate QR image: {err}")
+            self.lbl_qris_image.configure(image="", text="[KODE QR TIDAK DAPAT DITAMPILKAN]")
+
     def show_qris(self, qr_string: str, amount: float, order_id: str = ""):
-        """Menampilkan QR Code dinamis untuk scan pembayaran e-wallet / banking."""
+        """Menampilkan QR Code dinamis berukuran besar untuk scan pembayaran e-wallet / banking."""
         if not is_widget_alive(self):
             return
         self.current_state = self.STATE_QRIS
         self.lbl_status_subtitle.configure(text="Scan QRIS untuk Bayar", fg=POSNET_YELLOW)
         self.lbl_qris_amount.configure(text=f"Total Bayar: {format_rupiah(amount)}")
-
-        try:
-            import qrcode
-            qr = qrcode.QRCode(
-                version=1,
-                error_correction=qrcode.constants.ERROR_CORRECT_M,
-                box_size=7,
-                border=3,
-            )
-            qr.add_data(qr_string)
-            qr.make(fit=True)
-            img = qr.make_image(fill_color="black", back_color="white")
-            self._qr_image_ref = ImageTk.PhotoImage(img, master=self)
-            self.lbl_qris_image.configure(image=self._qr_image_ref)
-        except Exception as err:
-            logger.error(f"Gagal generate QR image: {err}")
-            self.lbl_qris_image.configure(text="[KODE QR TIDAK DAPAT DITAMPILKAN]")
-
+        self._last_qris_payload = qr_string
+        self._render_qris_image()
         self._switch_view(self.view_qris)
 
     def show_success(

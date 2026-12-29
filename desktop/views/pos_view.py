@@ -68,6 +68,7 @@ from desktop.styles import (
     get_today_wib,
     get_zebra_tag,
     is_widget_alive,
+    render_qr_pil_image,
     safe_after,
     scale_dpi,
     setup_treeview_zebra_striping,
@@ -91,7 +92,8 @@ from desktop.spacing import SP_8, SP_16, SP_24
 from desktop.views.modal_helper import StandardModal, ScrollableCardFrame
 from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.config import client_config, save_client_config
-from app.services.payment_gateway_adapter import build_qris_payload
+from app.schemas import POS_QTY_CONFIRM_THRESHOLD, is_barcode_like_qty
+from app.services.payment_gateway_adapter import build_qris_payload, validate_emvco_qris_payload
 from desktop.views.receipt_dialog import ReceiptDialog, format_receipt_text
 from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
 from desktop.views.customer_display_view import CustomerDisplayWindow
@@ -336,20 +338,33 @@ class ProductSearchModal(StandardModal):
             return
 
         unit_str = prod.get("unit") or "PCS"
+        raw_qty_str = self.ent_qty.get().strip() or "1"
+        if is_barcode_like_qty(raw_qty_str):
+            messagebox.showwarning(
+                "Kuantitas Tidak Valid",
+                "Input 8 digit atau lebih menyerupai nomor barcode. Periksa kembali jumlah barang.",
+                parent=self,
+            )
+            self.ent_qty.focus()
+            return
         try:
-            qty_val = parse_qty_input(self.ent_qty.get().strip() or "1", unit=unit_str, min_value=0.001)
+            qty_val = parse_qty_input(raw_qty_str, unit=unit_str, min_value=0.001)
         except ValueError as e:
             messagebox.showwarning("Kuantitas Tidak Valid", str(e), parent=self)
             self.ent_qty.focus()
             return
 
-        added = self.parent_pos.add_to_cart(prod, qty=qty_val)
+        added = self.parent_pos.add_to_cart(prod, qty=qty_val, confirm_parent=self)
         if added is False:
-            messagebox.showwarning(
-                "Stok Tidak Mencukupi",
-                f"Stok untuk '{prod.get('name', 'Produk')}' KOSONG atau tidak mencukupi di toko ini!\nBarang tidak dapat dimasukkan ke keranjang belanja.",
-                parent=self
-            )
+            reason = getattr(self.parent_pos, "_last_cart_reject_reason", "stock")
+            if reason == "stock":
+                messagebox.showwarning(
+                    "Stok Tidak Mencukupi",
+                    f"Stok untuk '{prod.get('name', 'Produk')}' KOSONG atau tidak mencukupi di toko ini!\nBarang tidak dapat dimasukkan ke keranjang belanja.",
+                    parent=self
+                )
+            elif reason == "qty":
+                self.close_modal()
             return
 
         if hasattr(self.parent_pos, "lbl_catalog_status"):
@@ -358,7 +373,11 @@ class ProductSearchModal(StandardModal):
             )
 
         self.close_modal()
-        self.parent_pos.focus_scanner()
+
+    def close_modal(self):
+        super().close_modal()
+        if hasattr(self.parent_pos, "focus_scanner"):
+            self.parent_pos.focus_scanner()
 
 
 class ChangeReturnModal(StandardModal):
@@ -502,6 +521,97 @@ class ChangeReturnModal(StandardModal):
         self.focus_set()
 
     def _close_modal(self):
+        self.close_modal()
+
+
+class HighQtyConfirmModal(StandardModal):
+    """Modal konfirmasi qty > batas wajar: default Tidak; Enter, Spasi, dan input scanner tidak boleh menyetujui."""
+
+    def __init__(self, parent, prod_name: str, qty_disp: str, unit_str: str, est_total: str):
+        self.confirmed = False
+        super().__init__(
+            parent,
+            title="Konfirmasi Kuantitas Besar",
+            width=480,
+            height=230,
+            min_width=420,
+            min_height=200,
+            resizable=False,
+            scrollable=False,
+            show_header=False,
+        )
+        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS)
+        body.pack(fill="both", expand=True)
+
+        tk.Label(
+            body,
+            text="Konfirmasi Kuantitas Besar",
+            font=font_px(FONT_SIZE_H3, "bold"),
+            fg=TEXT_WARNING,
+            bg=BG_MODAL_CANVAS,
+            anchor="w",
+        ).pack(fill="x", pady=(0, scale_dpi(8)))
+
+        tk.Label(
+            body,
+            text=(
+                f"Anda akan memasukkan {qty_disp} {unit_str} untuk '{prod_name}' "
+                f"(estimasi {est_total}).\n\n"
+                "Pastikan ini bukan salah ketik atau hasil scan barcode."
+            ),
+            font=FONT_BODY,
+            fg=TEXT_PRIMARY,
+            bg=BG_MODAL_CANVAS,
+            justify="left",
+            anchor="w",
+            wraplength=scale_dpi(430),
+        ).pack(fill="x", pady=(0, scale_dpi(8)))
+
+        tk.Label(
+            body,
+            text="Klik tombol 'Ya, Lanjutkan' untuk menyetujui. Enter atau input scanner akan membatalkan.",
+            font=FONT_SMALL,
+            fg=TEXT_MUTED,
+            bg=BG_MODAL_CANVAS,
+            justify="left",
+            anchor="w",
+            wraplength=scale_dpi(430),
+        ).pack(fill="x")
+
+        self.btn_cancel.configure(text="Tidak (Batal)", command=self._reject)
+        self.btn_confirm = create_btn_primary(
+            self.bottom_bar,
+            text="Ya, Lanjutkan",
+            command=self._approve,
+            size="sm",
+        )
+        self.btn_confirm.configure(takefocus=0)
+        self.btn_confirm.pack(side="right", padx=(scale_dpi(8), 0))
+
+        for seq in ("<Return>", "<KP_Enter>", "<Escape>"):
+            self.bind(seq, self._reject)
+            self.btn_cancel.bind(seq, self._reject)
+        self.bind("<Key>", self._on_key)
+        self.btn_cancel.bind("<Key>", self._on_key)
+        for seq in ("<Return>", "<KP_Enter>", "<space>", "<Key>"):
+            self.btn_confirm.bind(seq, lambda _e: "break")
+
+        self.after_idle(
+            lambda: self.btn_cancel.focus_set() if is_widget_alive(getattr(self, "btn_cancel", None)) else None
+        )
+
+    def _on_key(self, event=None):
+        if event is not None and getattr(event, "keysym", "") in ("Return", "KP_Enter", "Escape"):
+            return self._reject()
+        return "break"
+
+    def _reject(self, _event=None):
+        self.confirmed = False
+        self.close_modal()
+        return "break"
+
+    def _approve(self):
+        self.confirmed = True
         self.close_modal()
 
 
@@ -1090,6 +1200,10 @@ class POSView(tk.Frame):
                 pass
         self._on_cfd_closed()
 
+    def _is_cfd_open(self) -> bool:
+        cfd = getattr(self, "customer_display", None)
+        return bool(cfd and is_widget_alive(cfd))
+
     def _on_cfd_closed(self):
         """Callback saat jendela CFD ditutup (klik X atau programmatically)."""
         self.customer_display = None
@@ -1102,12 +1216,14 @@ class POSView(tk.Frame):
                 self.btn_toggle_cfd.set_variant("secondary")
             except Exception:
                 pass
+        if getattr(self, "selected_payment_method", "") == "QRIS" and getattr(self, "cart", None):
+            self._update_inline_qris_qr(self._get_grand_total())
 
     def _sync_customer_display(self):
         """Sinkronisasi data keranjang belanja kasir ke CFD secara real-time."""
-        cfd = getattr(self, "customer_display", None)
-        if not (cfd and is_widget_alive(cfd)):
+        if not self._is_cfd_open():
             return
+        cfd = self.customer_display
 
         if not self.cart:
             store_name = client_config.get("store_name", "TOKOKU") or "TOKOKU"
@@ -1137,6 +1253,10 @@ class POSView(tk.Frame):
         else:
             _, tax_val = self._estimate_tax_local()
             grand_total = self._estimate_grand_total_local()
+
+        if getattr(self, "selected_payment_method", "") == "QRIS" and grand_total > 0:
+            self._update_inline_qris_qr(grand_total)
+            return
 
         cashier_name = ""
         app = getattr(self, "main_app", None)
@@ -2085,6 +2205,11 @@ class POSView(tk.Frame):
             return
 
         val, pending_qty_raw = payload
+        if pending_qty_raw is not None and is_barcode_like_qty(pending_qty_raw):
+            self._check_qty_guard(pending_qty_raw, 0, val, "PCS", need_confirm=False)
+            self.focus_scanner()
+            self._process_scan_queue()
+            return
         store_id = client_config.get("store_id", 1)
         self._scan_inflight = True
 
@@ -2205,8 +2330,51 @@ class POSView(tk.Frame):
         """Routing legacy scanner ke handler terpadu."""
         self._on_enter_pressed()
 
-    def add_to_cart(self, product, qty=1):
+    def _confirm_high_qty(self, prod_name, target_qty, unit_str, unit_price=0.0, parent_widget=None) -> bool:
+        qty_disp = f"{int(target_qty):,}".replace(",", ".") if float(target_qty).is_integer() else f"{float(target_qty):g}".replace(".", ",")
+        est_total = format_rupiah(float(target_qty) * float(unit_price or 0.0))
+        modal = HighQtyConfirmModal(
+            parent_widget or self,
+            prod_name=prod_name,
+            qty_disp=qty_disp,
+            unit_str=unit_str,
+            est_total=est_total,
+        )
+        modal.wait_window()
+        return bool(modal.confirmed)
+
+    def _check_qty_guard(
+        self, raw_qty, target_qty, prod_name, unit_str, unit_price=0.0, need_confirm=True, parent_widget=None
+    ) -> bool:
+        """Tolak qty menyerupai barcode (>= 8 digit) dan minta konfirmasi di atas batas wajar."""
+        refocus = parent_widget is None or parent_widget is self
+        if is_barcode_like_qty(raw_qty) or is_barcode_like_qty(target_qty):
+            self._last_cart_reject_reason = "qty"
+            self.show_scan_alert(
+                "Kuantitas ditolak: input 8 digit atau lebih menyerupai nomor barcode. Scan barcode di kolom barcode, bukan Qty.",
+                is_error=True,
+            )
+            if refocus and hasattr(self, "focus_scanner"):
+                self.focus_scanner()
+            return False
+        if need_confirm and target_qty > POS_QTY_CONFIRM_THRESHOLD:
+            confirmed = self._confirm_high_qty(
+                prod_name, target_qty, unit_str, unit_price=unit_price, parent_widget=parent_widget
+            )
+            if not confirmed:
+                self._last_cart_reject_reason = "qty"
+                if hasattr(self, "lbl_catalog_status"):
+                    self.lbl_catalog_status.configure(text="Perubahan kuantitas dibatalkan.")
+            if refocus and hasattr(self, "focus_scanner"):
+                self.focus_scanner()
+                safe_after(self, 10, self.focus_scanner)
+            return bool(confirmed)
+        return True
+
+    def add_to_cart(self, product, qty=1, confirm_parent=None):
+        self._last_cart_reject_reason = None
         if not self.main_app.active_shift:
+            self._last_cart_reject_reason = "shift"
             messagebox.showwarning(
                 "Shift Belum Dibuka",
                 "Kasir harus MEMBUKA SHIFT terlebih dahulu sebelum melakukan transaksi penjualan!",
@@ -2216,12 +2384,15 @@ class POSView(tk.Frame):
             return False
 
         unit_str = product.get("unit") or "PCS"
+        prod_name = product.get("name", "Barang")
+        if is_barcode_like_qty(qty):
+            return self._check_qty_guard(qty, 0, prod_name, unit_str, need_confirm=False, parent_widget=confirm_parent)
         try:
             add_q = parse_qty_input(qty, unit=unit_str, min_value=0.001)
         except ValueError as e:
+            self._last_cart_reject_reason = "qty"
             self.show_scan_alert(str(e), is_error=True)
             return False
-        prod_name = product.get("name", "Barang")
 
         # Evaluasi batas stok barang di toko
         available_stock = None
@@ -2234,9 +2405,21 @@ class POSView(tk.Frame):
                     pass
 
         existing = next((i for i in self.cart if i["product_id"] == product["id"] and not i.get("is_reward")), None)
+        target_qty = round((existing["qty"] if existing else 0.0) + add_q, 3)
+        if not self._check_qty_guard(
+            qty,
+            target_qty,
+            prod_name,
+            unit_str,
+            unit_price=float(product.get("sell_price") or 0.0),
+            need_confirm=True,
+            parent_widget=confirm_parent,
+        ):
+            return False
 
         if available_stock is not None:
             if available_stock <= 0:
+                self._last_cart_reject_reason = "stock"
                 self.show_scan_alert(
                     f"Stok '{prod_name}' HABIS (0 {unit_str})! Tidak dapat dimasukkan ke keranjang.",
                     is_error=True
@@ -2247,6 +2430,7 @@ class POSView(tk.Frame):
 
             current_qty = existing["qty"] if existing else 0.0
             if (current_qty + add_q) > available_stock:
+                self._last_cart_reject_reason = "stock"
                 avail_disp = f"{available_stock:g}"
                 curr_disp = f"{current_qty:g}"
                 req_disp = f"{current_qty + add_q:g}"
@@ -2319,6 +2503,10 @@ class POSView(tk.Frame):
             return False
 
         unit_str = current_item.get("unit") or "PCS"
+        if is_barcode_like_qty(raw_qty):
+            return self._check_qty_guard(
+                raw_qty, 0, current_item.get("name", "Barang"), unit_str, need_confirm=False
+            )
         try:
             parsed = parse_qty_input(raw_qty, unit=unit_str, min_value=0.0)
         except ValueError as e:
@@ -2329,6 +2517,17 @@ class POSView(tk.Frame):
         old_qty = round(float(current_item.get("qty") or 0.0), 3)
         if abs(old_qty - new_qty) < 1e-6:
             return True
+
+        if new_qty > POS_QTY_CONFIRM_THRESHOLD:
+            if not self._check_qty_guard(
+                raw_qty,
+                new_qty,
+                current_item.get("name", "Barang"),
+                unit_str,
+                unit_price=float(current_item.get("sell_price") or current_item.get("base_price") or 0.0),
+                need_confirm=True,
+            ):
+                return False
 
         # Penurunan Qty (termasuk ubah ke 0 / hapus item) wajib otorisasi supervisor & tercatat ke AuditLog
         if new_qty < old_qty - 1e-6:
@@ -3310,6 +3509,16 @@ class POSView(tk.Frame):
         self.ent_cash_paid.insert(0, formatted)
         self._on_cash_paid_change()
 
+    def _get_valid_static_qris(self):
+        raw = (client_config.get("qris_static_payload") or "").strip()
+        if not raw:
+            return None, "QRIS Statis Toko belum diatur. Atur di Pengaturan > Profil Toko atau gunakan QRIS cetak."
+        try:
+            validate_emvco_qris_payload(raw, require_static_merchant=True)
+            return raw, None
+        except ValueError as ve:
+            return None, str(ve)
+
     def _build_qris_payload_string(self, amount_val: float) -> str:
         return build_qris_payload(
             amount=amount_val,
@@ -3319,84 +3528,112 @@ class POSView(tk.Frame):
             order_id=getattr(self, "_active_qris_order_id", None) or "POS-QRIS",
         )
 
-    def _make_qris_pil_image(self, amount_val: float, size_px: int = 160, qr_string: str = None):
-        from PIL import Image
+    def _make_qris_pil_image(self, amount_val: float, size_px: int = 160, qr_string: str = None, min_box_size: int = 2):
         payload_str = qr_string or self._build_qris_payload_string(amount_val)
         try:
-            import qrcode
-            qr = qrcode.QRCode(version=1, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=5, border=4)
-            qr.add_data(payload_str)
-            qr.make(fit=True)
-            return (
-                qr.make_image(fill_color="black", back_color="white")
-                .convert("RGB")
-                .resize((size_px, size_px), Image.Resampling.NEAREST)
-            )
+            return render_qr_pil_image(payload_str, target_px=size_px, border=4, min_box_size=min_box_size)
         except Exception as err:
             logger.warning(f"[POS QRIS] Gagal membuat gambar QR: {err}")
             return None
 
-    def _render_qris_targets(self, qr_string: str, amount_val: float, is_real_qris: bool = False):
-        caption_txt = (
-            f"Scan QRIS: {format_rupiah(amount_val)} (Klik Perbesar)"
-            if is_real_qris
-            else f"QRIS Simulasi: {format_rupiah(amount_val)} (Set QRIS Toko di Profil)"
-        )
+    def _render_qris_targets(self, qr_string: str, amount_val: float, is_real_qris: bool = False, error_msg: str = None):
+        warn_msg = error_msg or "QRIS Statis Toko belum valid/diatur. Atur di Profil Toko atau gunakan QRIS cetak."
+        cfd_open = self._is_cfd_open()
+        show_on_cfd = bool(is_real_qris and qr_string and cfd_open)
+        caption_txt = f"Scan QRIS: {format_rupiah(amount_val)} (Klik Perbesar)" if is_real_qris else warn_msg
         if hasattr(self, "lbl_qris_qr_img"):
             try:
-                from PIL import ImageTk
-                img = self._make_qris_pil_image(amount_val, size_px=120, qr_string=qr_string)
-                if img is not None:
-                    self._inline_qris_photo = ImageTk.PhotoImage(img, master=self)
-                    self.lbl_qris_qr_img.configure(image=self._inline_qris_photo, text="")
-                    self.lbl_qris_qr_caption.configure(text=caption_txt)
+                if show_on_cfd:
+                    self._inline_qris_photo = None
+                    self.lbl_qris_qr_img.configure(
+                        image="",
+                        text=f"QR Code QRIS ditampilkan di Layar Pelanggan\nTagihan: {format_rupiah(amount_val)}",
+                        font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SURFACE_CARD,
+                        wraplength=scale_dpi(260), justify="center",
+                    )
+                    if hasattr(self, "lbl_qris_qr_caption"):
+                        self.lbl_qris_qr_caption.configure(text="Verifikasi dana masuk di aplikasi merchant sebelum menekan Bayar.")
+                elif is_real_qris and qr_string:
+                    from PIL import ImageTk
+                    img = self._make_qris_pil_image(amount_val, size_px=150, qr_string=qr_string, min_box_size=2)
+                    if img is not None:
+                        self._inline_qris_photo = ImageTk.PhotoImage(img, master=self)
+                        self.lbl_qris_qr_img.configure(image=self._inline_qris_photo, text="", bg="#FFFFFF")
+                        self.lbl_qris_qr_caption.configure(text=caption_txt)
+                    else:
+                        self._inline_qris_photo = None
+                        self.lbl_qris_qr_img.configure(image="", text=f"[ Gagal buat QRIS {format_rupiah(amount_val)} ]", font=FONT_LABEL, fg=COLOR_RED)
                 else:
                     self._inline_qris_photo = None
-                    self.lbl_qris_qr_img.configure(image="", text=f"[ Gagal buat QRIS {format_rupiah(amount_val)} ]", font=FONT_LABEL, fg=COLOR_RED)
+                    self.lbl_qris_qr_img.configure(image="", text=warn_msg, font=FONT_SMALL, fg=COLOR_RED, wraplength=scale_dpi(260), justify="center")
+                    if hasattr(self, "lbl_qris_qr_caption"):
+                        self.lbl_qris_qr_caption.configure(text="Gunakan QRIS cetak toko atau metode pembayaran lain.")
             except Exception:
                 self.lbl_qris_qr_img.configure(image="", text=f"[ QRIS {format_rupiah(amount_val)} ]", font=FONT_LABEL, fg=POSNET_NAVY)
 
         modal_ref = getattr(self, "_qris_modal_ref", None)
         if modal_ref and is_widget_alive(modal_ref.get("dlg")):
             try:
-                from PIL import ImageTk
                 dlg = modal_ref["dlg"]
                 if abs(float(amount_val) - float(modal_ref.get("amount", -1))) < 0.01:
-                    m_img = self._make_qris_pil_image(amount_val, size_px=240, qr_string=qr_string)
-                    if m_img is not None:
-                        dlg._qr_photo = ImageTk.PhotoImage(m_img, master=dlg)
-                        modal_ref["qr_lbl"].configure(image=dlg._qr_photo, text="")
-                    if modal_ref.get("note_lbl"):
-                        modal_ref["note_lbl"].configure(
-                            text="Pindai dengan GoPay, OVO, DANA, ShopeePay, BCA, Livin, BRImo, dll."
-                            if is_real_qris
-                            else "Mode Simulasi: Atur 'QRIS Statis Toko' di Pengaturan > Profil Toko agar dapat dipindai aplikasi bank/e-wallet."
+                    if is_real_qris and qr_string:
+                        from PIL import ImageTk
+                        m_img = self._make_qris_pil_image(amount_val, size_px=345, qr_string=qr_string, min_box_size=4)
+                        if m_img is not None:
+                            dlg._qr_photo = ImageTk.PhotoImage(m_img, master=dlg)
+                            modal_ref["qr_lbl"].configure(image=dlg._qr_photo, text="", bg="#FFFFFF")
+                        if modal_ref.get("note_lbl"):
+                            modal_ref["note_lbl"].configure(
+                                text="Pindai dengan GoPay, OVO, DANA, ShopeePay, BCA, Livin, BRImo, dll.\nVerifikasi dana masuk di aplikasi merchant sebelum menekan Bayar.",
+                                fg=TEXT_MUTED,
+                            )
+                    else:
+                        dlg._qr_photo = None
+                        modal_ref["qr_lbl"].configure(
+                            image="", text=warn_msg, font=FONT_BODY, fg=COLOR_RED,
+                            wraplength=scale_dpi(320), justify="center", bg=BG_SURFACE_CARD,
                         )
+                        if modal_ref.get("note_lbl"):
+                            modal_ref["note_lbl"].configure(
+                                text="Gunakan QRIS cetak toko atau metode pembayaran lain.", fg=COLOR_RED,
+                            )
             except Exception:
                 pass
 
-        if getattr(self, "customer_display", None) and is_widget_alive(self.customer_display):
+        if show_on_cfd:
             self.customer_display.show_qris(qr_string, amount_val, getattr(self, "_active_qris_order_id", "") or "")
 
     def _update_inline_qris_qr(self, amount_val: float):
-        has_static = bool((client_config.get("qris_static_payload") or "").strip())
+        static_qris, static_err = self._get_valid_static_qris()
         cur_order = getattr(self, "_active_qris_order_id", None)
         cur_amt = getattr(self, "_active_qris_amount", None)
         cur_str = getattr(self, "_active_qris_string", None)
-        if cur_order and cur_str and cur_amt is not None and abs(float(cur_amt) - float(amount_val)) < 0.01:
-            self._render_qris_targets(cur_str, amount_val, is_real_qris=has_static)
-            return
+        cur_real = bool(getattr(self, "_active_qris_is_real", False))
+        if cur_order and cur_amt is not None and abs(float(cur_amt) - float(amount_val)) < 0.01:
+            if cur_real and cur_str:
+                self._render_qris_targets(cur_str, amount_val, is_real_qris=True)
+                return
+            if static_qris is None:
+                self._render_qris_targets("", amount_val, is_real_qris=False, error_msg=static_err)
+                return
 
-        initial_qr = self._build_qris_payload_string(amount_val)
-        self._active_qris_string = initial_qr
-        self._active_qris_amount = float(amount_val)
-        self._render_qris_targets(initial_qr, amount_val, is_real_qris=has_static)
+        if static_qris:
+            initial_qr = build_qris_payload(amount=amount_val, static_qris=static_qris)
+            self._active_qris_string = initial_qr
+            self._active_qris_amount = float(amount_val)
+            self._active_qris_is_real = True
+            self._render_qris_targets(initial_qr, amount_val, is_real_qris=True)
+        else:
+            self._active_qris_string = None
+            self._active_qris_amount = float(amount_val)
+            self._active_qris_is_real = False
+            self._render_qris_targets("", amount_val, is_real_qris=False, error_msg=static_err)
 
-        # Generate QRIS via backend adapter dan mulai polling status pembayaran
+        # Generate QRIS via backend (menyelaraskan profil toko server & memvalidasi ulang)
         self._start_qris_polling(amount_val)
 
     def _start_qris_polling(self, amount_val: float):
-        """Generate QRIS order via backend dan mulai polling status 3 detik sekali."""
+        """Generate QRIS order via backend; polling hanya untuk payment gateway aktif."""
         self._stop_qris_polling()
         if float(amount_val or 0) <= 0:
             return
@@ -3414,18 +3651,25 @@ class POSView(tk.Frame):
             if not is_widget_alive(self) or order_id != getattr(self, "_active_qris_order_id", None):
                 return
             if isinstance(res, dict):
-                srv_qr = res.get("qr_string")
-                is_real = bool(res.get("is_static_converted")) or (res.get("provider") not in (None, "", "SIMULATED"))
-                if srv_qr:
+                provider = res.get("provider")
+                is_real = bool(res.get("is_static_converted")) or (provider not in (None, "", "SIMULATED"))
+                self._active_qris_is_real = is_real
+                self._active_qris_amount = float(amount_val)
+                if is_real and res.get("qr_string"):
+                    srv_qr = res.get("qr_string")
                     self._active_qris_string = srv_qr
-                    self._active_qris_amount = float(amount_val)
-                    self._render_qris_targets(srv_qr, amount_val, is_real_qris=is_real)
-                if res.get("status") == "PENDING":
+                    self._render_qris_targets(srv_qr, amount_val, is_real_qris=True)
+                else:
+                    self._active_qris_string = None
+                    self._render_qris_targets(
+                        "", amount_val, is_real_qris=False, error_msg=res.get("static_qris_error")
+                    )
+                if res.get("status") == "PENDING" and provider not in ("QRIS_STATIS_DINAMIS",):
                     self._poll_qris_status()
 
         def _on_gen_err(err):
             if is_widget_alive(self) and order_id == getattr(self, "_active_qris_order_id", None):
-                self.show_scan_alert(f"QRIS server gagal dibuat: {err} (mode QR lokal)", is_warning=True)
+                self.show_scan_alert(f"QRIS server gagal dibuat: {err}", is_warning=True)
 
         with non_blocking_busy():
             run_in_background(_gen, on_done=_on_gen, on_error=_on_gen_err, root=self)
@@ -3500,55 +3744,111 @@ class POSView(tk.Frame):
         self._active_qris_order_id = None
         self._active_qris_string = None
         self._active_qris_amount = None
+        self._active_qris_is_real = False
 
     def open_qris_display_modal(self, amount_override=None):
-        """Membuka jendela pop-up QR Code QRIS berukuran besar agar mudah dipindai kamera HP konsumen."""
+        """Membuka pop-up QRIS besar, atau langsung menampilkan QR besar di Layar Pelanggan bila aktif."""
         amt = float(amount_override) if amount_override is not None else self._get_grand_total()
         if amt <= 0:
             messagebox.showinfo("QRIS", "Total tagihan QRIS masih Rp 0.", parent=self)
             return
+
+        static_qris, static_err = self._get_valid_static_qris()
+        use_cached = (
+            bool(getattr(self, "_active_qris_is_real", False))
+            and bool(getattr(self, "_active_qris_string", None))
+            and getattr(self, "_active_qris_amount", None) is not None
+            and abs(amt - float(self._active_qris_amount)) < 0.01
+        )
+        qr_str = self._active_qris_string if use_cached else (
+            build_qris_payload(amount=amt, static_qris=static_qris) if static_qris else ""
+        )
+        is_real = bool(use_cached or static_qris)
+
+        if self._is_cfd_open():
+            if not (is_real and qr_str):
+                messagebox.showwarning(
+                    "QRIS Statis Tidak Valid",
+                    static_err or "QRIS Statis Toko belum valid/diatur. Atur di Profil Toko atau gunakan QRIS cetak.",
+                    parent=self,
+                )
+                return
+            self._render_qris_targets(qr_str, amt, is_real_qris=True)
+            if hasattr(self, "lbl_catalog_status"):
+                self.lbl_catalog_status.configure(text=f"QRIS {format_rupiah(amt)} ditampilkan di Layar Pelanggan.")
+            if amount_override is not None and not use_cached:
+                split_oid = f"SPLIT-{uuid.uuid4().hex[:8].upper()}"
+
+                def _gen_split_cfd():
+                    return api_client.generate_pos_qris(
+                        amount=amt,
+                        order_id=split_oid,
+                        store_id=client_config.get("store_id"),
+                    )
+
+                def _on_split_cfd(res):
+                    if not is_widget_alive(self) or not isinstance(res, dict):
+                        return
+                    provider = res.get("provider")
+                    srv_real = bool(res.get("is_static_converted")) or (provider not in (None, "", "SIMULATED"))
+                    srv_qr = res.get("qr_string")
+                    self._active_qris_is_real = srv_real
+                    self._active_qris_amount = float(amt)
+                    if srv_real and srv_qr:
+                        self._active_qris_string = srv_qr
+                        self._render_qris_targets(srv_qr, amt, is_real_qris=True)
+                    else:
+                        self._active_qris_string = None
+                        self._render_qris_targets("", amt, is_real_qris=False, error_msg=res.get("static_qris_error"))
+
+                with non_blocking_busy():
+                    run_in_background(_gen_split_cfd, on_done=_on_split_cfd, root=self)
+            return
+
         dlg = tk.Toplevel(self)
         dlg.title("Scan QR Code QRIS")
         dlg.configure(bg=BG_SURFACE_CARD)
         dlg.resizable(False, False)
         dlg.transient(self.winfo_toplevel())
-        center_window(dlg, 380, 455, self.winfo_toplevel())
+        center_window(dlg, 440, 540, self.winfo_toplevel())
 
         tk.Label(dlg, text="QRIS Standar Pembayaran Nasional", font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(pady=(16, 4))
         tk.Label(dlg, text=format_rupiah(amt), font=FONT_PAGE_TITLE, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).pack(pady=(0, 8))
 
         qr_lbl = tk.Label(
-            dlg, bg=BG_SURFACE_CARD, relief="flat", bd=0,
+            dlg, bg="#FFFFFF", relief="flat", bd=0,
             highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=8, pady=8
         )
         qr_lbl.pack(pady=4)
 
-        use_cached = (
-            getattr(self, "_active_qris_string", None)
-            and getattr(self, "_active_qris_amount", None) is not None
-            and abs(amt - float(self._active_qris_amount)) < 0.01
-        )
-        qr_str = self._active_qris_string if use_cached else self._build_qris_payload_string(amt)
-        has_static = bool((client_config.get("qris_static_payload") or "").strip())
-
-        try:
-            from PIL import ImageTk
-            img = self._make_qris_pil_image(amt, size_px=240, qr_string=qr_str)
-            if img is not None:
-                dlg._qr_photo = ImageTk.PhotoImage(img, master=dlg)
-                qr_lbl.configure(image=dlg._qr_photo)
-            else:
-                qr_lbl.configure(text=f"[ Gagal render QRIS {format_rupiah(amt)} ]", font=FONT_SECTION, fg=COLOR_RED)
-        except Exception:
-            qr_lbl.configure(text=f"[ QRIS {format_rupiah(amt)} ]", font=FONT_SECTION)
+        if is_real and qr_str:
+            try:
+                from PIL import ImageTk
+                img = self._make_qris_pil_image(amt, size_px=345, qr_string=qr_str, min_box_size=4)
+                if img is not None:
+                    dlg._qr_photo = ImageTk.PhotoImage(img, master=dlg)
+                    qr_lbl.configure(image=dlg._qr_photo, bg="#FFFFFF")
+                else:
+                    qr_lbl.configure(text=f"[ Gagal render QRIS {format_rupiah(amt)} ]", font=FONT_SECTION, fg=COLOR_RED)
+            except Exception:
+                qr_lbl.configure(text=f"[ QRIS {format_rupiah(amt)} ]", font=FONT_SECTION)
+        else:
+            qr_lbl.configure(
+                text=static_err or "QRIS Statis Toko belum valid/diatur. Atur di Profil Toko atau gunakan QRIS cetak.",
+                font=FONT_BODY, fg=COLOR_RED, wraplength=scale_dpi(320), justify="center", bg=BG_SURFACE_CARD,
+            )
 
         note_txt = (
-            "Pindai dengan GoPay, OVO, DANA, ShopeePay, BCA, Livin, BRImo, dll."
-            if has_static
-            else "Mode Simulasi: Atur 'QRIS Statis Toko' di Pengaturan > Profil Toko agar dapat dipindai aplikasi bank/e-wallet."
+            "Pindai dengan GoPay, OVO, DANA, ShopeePay, BCA, Livin, BRImo, dll.\nVerifikasi dana masuk di aplikasi merchant sebelum menekan Bayar."
+            if is_real
+            else "Gunakan QRIS cetak toko atau metode pembayaran lain."
         )
-        note_lbl = tk.Label(dlg, text=note_txt, font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD, wraplength=320)
-        note_lbl.pack(pady=(4, 8))
+        note_lbl = tk.Label(
+            dlg, text=note_txt, font=FONT_MICRO,
+            fg=TEXT_MUTED if is_real else COLOR_RED,
+            bg=BG_SURFACE_CARD, wraplength=scale_dpi(380), justify="center",
+        )
+        note_lbl.pack(pady=(6, 8))
         self._qris_modal_ref = {"dlg": dlg, "qr_lbl": qr_lbl, "note_lbl": note_lbl, "amount": amt}
 
         def _close_modal():
@@ -3572,16 +3872,21 @@ class POSView(tk.Frame):
             def _on_split_gen(res):
                 if not is_widget_alive(dlg) or not isinstance(res, dict):
                     return
+                provider = res.get("provider")
+                srv_real = bool(res.get("is_static_converted")) or (provider not in (None, "", "SIMULATED"))
                 srv_qr = res.get("qr_string")
-                if srv_qr:
-                    is_real = bool(res.get("is_static_converted")) or (res.get("provider") not in (None, "", "SIMULATED"))
+                self._active_qris_is_real = srv_real
+                self._active_qris_amount = float(amt)
+                if srv_real and srv_qr:
                     self._active_qris_string = srv_qr
-                    self._active_qris_amount = float(amt)
-                    self._render_qris_targets(srv_qr, amt, is_real_qris=is_real)
+                    self._render_qris_targets(srv_qr, amt, is_real_qris=True)
+                else:
+                    self._active_qris_string = None
+                    self._render_qris_targets("", amt, is_real_qris=False, error_msg=res.get("static_qris_error"))
 
             def _on_split_err(err):
                 if is_widget_alive(dlg) and is_widget_alive(note_lbl):
-                    note_lbl.configure(text=f"Gagal sinkron QRIS server: {err} (mode QR lokal)", fg=COLOR_RED)
+                    note_lbl.configure(text=f"Gagal sinkron QRIS server: {err}", fg=COLOR_RED)
 
             with non_blocking_busy():
                 run_in_background(_gen_split, on_done=_on_split_gen, on_error=_on_split_err, root=dlg)
@@ -4650,6 +4955,13 @@ class POSView(tk.Frame):
             except Exception:
                 ref_code = ""
 
+        qty_by_pid = {}
+        for i in self.cart:
+            if not i.get("is_reward"):
+                pid = i["product_id"]
+                qty_by_pid[pid] = qty_by_pid.get(pid, 0.0) + float(i["qty"])
+        confirm_high_qty = any(q > POS_QTY_CONFIRM_THRESHOLD for q in qty_by_pid.values())
+
         def _fetch():
             return api_client.checkout(
                 shift_id=shift_id,
@@ -4661,7 +4973,8 @@ class POSView(tk.Frame):
                 items=items_payload,
                 idempotency_key=idempotency_key,
                 reference_no=ref_code or None,
-                split_payments=split_payments
+                split_payments=split_payments,
+                confirm_high_qty=confirm_high_qty
             )
 
         def _on_done(res):

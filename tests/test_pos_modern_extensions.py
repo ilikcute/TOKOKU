@@ -433,3 +433,180 @@ def test_qris_and_ui_background_error_handlers(tmp_path, monkeypatch):
         root.destroy()
 
 
+def test_qris_strict_static_merchant_validation_and_sharp_render():
+    """Validasi ketat QRIS Merchant Statis, renderer QR tajam tanpa blur, dan aturan qris.md."""
+    from unittest.mock import MagicMock, patch
+    from app.services.payment_gateway_adapter import (
+        validate_emvco_qris_payload,
+        convert_static_qris_to_dynamic,
+        SimulatedQRISAdapter,
+    )
+    from desktop.styles import render_qr_pil_image
+    from desktop.views.pos_view import POSView
+
+    def _build_tagged(tags):
+        no_crc = "".join(f"{t}{len(v):02d}{v}" for t, v in tags) + "6304"
+        return f"{no_crc}{_generate_crc16_ccitt(no_crc)}"
+
+    valid_static = _make_sample_static_qris()
+    assert validate_emvco_qris_payload(valid_static, require_static_merchant=True)["valid"] is True
+
+    # 1. Tolak QRIS dinamis (Tag 01=12)
+    dynamic_qris = _build_tagged([
+        ("00", "01"), ("01", "12"), ("26", "0014ID.CO.QRIS.WWW01041234"),
+        ("52", "5411"), ("53", "360"), ("58", "ID"), ("59", "TOKO"), ("60", "JAKARTA"),
+    ])
+    assert validate_emvco_qris_payload(dynamic_qris, require_static_merchant=False)["valid"] is True
+    with pytest.raises(ValueError, match="dinamis"):
+        validate_emvco_qris_payload(dynamic_qris, require_static_merchant=True)
+    with pytest.raises(ValueError, match="dinamis"):
+        convert_static_qris_to_dynamic(dynamic_qris, Decimal("10000"))
+
+    # 2. Tolak QRIS Transfer P2P (MCC 4829 / Tag 62.08=DMCT) meski Tag 01=11
+    p2p_mcc = _build_tagged([
+        ("00", "01"), ("01", "11"), ("40", "0016ID.CO.SHOPEE.WWW"),
+        ("52", "4829"), ("53", "360"), ("58", "ID"), ("59", "PRIBADI"), ("60", "SEMARANG"),
+    ])
+    with pytest.raises(ValueError, match="Transfer Pribadi"):
+        validate_emvco_qris_payload(p2p_mcc, require_static_merchant=True)
+    with pytest.raises(ValueError, match="Transfer Pribadi"):
+        convert_static_qris_to_dynamic(p2p_mcc, Decimal("10000"))
+
+    p2p_dmct = _build_tagged([
+        ("00", "01"), ("01", "11"), ("40", "0016ID.CO.SHOPEE.WWW"),
+        ("52", "5411"), ("53", "360"), ("58", "ID"), ("59", "PRIBADI"), ("60", "SEMARANG"),
+        ("62", "0804DMCT"),
+    ])
+    with pytest.raises(ValueError, match="Transfer Pribadi"):
+        validate_emvco_qris_payload(p2p_dmct, require_static_merchant=True)
+
+    # 3. Adapter mengembalikan static_qris_error & is_static_converted=False saat payload ditolak
+    res_bad = SimulatedQRISAdapter().generate_qris(
+        order_id="TRX-P2P-BAD", amount=Decimal("15000"), static_qris=p2p_mcc
+    )
+    assert res_bad["is_static_converted"] is False
+    assert "Transfer Pribadi" in res_bad.get("static_qris_error", "")
+
+    # 4. render_qr_pil_image menghasilkan piksel hitam/putih murni & kelipatan bulat modul
+    dyn_valid = convert_static_qris_to_dynamic(valid_static, Decimal("15000"))
+    img_big = render_qr_pil_image(dyn_valid, target_px=345, border=4, min_box_size=4)
+    assert img_big.width == img_big.height
+    assert img_big.width >= 300
+    assert set(img_big.getdata()).issubset({(0, 0, 0), (255, 255, 255)})
+
+    import qrcode
+    qr_check = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=1, border=4)
+    qr_check.add_data(dyn_valid)
+    qr_check.make(fit=True)
+    total_mods = qr_check.modules_count + 8
+    assert img_big.width % total_mods == 0
+    assert (img_big.width // total_mods) >= 4
+
+    # 5. POSView tidak menampilkan QR fiktif ke CFD & tidak polling QRIS statis->dinamis
+    pos_dummy = object.__new__(POSView)
+    pos_dummy.customer_display = MagicMock()
+    pos_dummy._qris_modal_ref = None
+    pos_dummy._qris_poll_timer = None
+    pos_dummy._poll_qris_status = MagicMock()
+    pos_dummy._render_qris_targets("", 15000.0, is_real_qris=False, error_msg="Harus QRIS statis")
+    pos_dummy.customer_display.show_qris.assert_not_called()
+
+    def _run_sync(fn, on_done=None, on_error=None, root=None, **kw):
+        res = fn()
+        if on_done:
+            on_done(res)
+
+    with patch("desktop.views.pos_view.is_widget_alive", return_value=True), \
+         patch("desktop.views.pos_view.run_in_background", side_effect=_run_sync), \
+         patch("desktop.views.pos_view.api_client.generate_pos_qris", return_value={
+             "order_id": "TRX-SD", "status": "PENDING", "provider": "QRIS_STATIS_DINAMIS",
+             "is_static_converted": True, "qr_string": dyn_valid,
+         }):
+        POSView._start_qris_polling(pos_dummy, 15000.0)
+    pos_dummy._poll_qris_status.assert_not_called()
+    pos_dummy.customer_display.show_qris.assert_called_once()
+
+
+def test_qris_routes_large_to_cfd_when_active():
+    """Saat Layar Pelanggan aktif, QRIS tampil besar di CFD dan tidak duplikat di layar kasir."""
+    import tkinter as tk
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+    from app.services.payment_gateway_adapter import convert_static_qris_to_dynamic
+    from desktop.views.customer_display_view import CustomerDisplayWindow
+    from desktop.views.pos_view import POSView
+
+    valid_static = _make_sample_static_qris()
+    dyn_qr = convert_static_qris_to_dynamic(valid_static, Decimal("25000"))
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        # 1. CFD render QRIS besar (>= 380px), kelipatan bulat modul, hitam/putih murni
+        cfd = CustomerDisplayWindow(root, store_name="TOKOKU TEST")
+        cfd.show_qris(dyn_qr, 25000.0, order_id="TRX-CFD-1")
+        assert cfd.current_state == CustomerDisplayWindow.STATE_QRIS
+        assert cfd._qr_image_ref.width() >= 380
+        assert cfd._qr_image_ref.height() == cfd._qr_image_ref.width()
+        cfd.destroy()
+
+        # 2. Saat CFD aktif: _render_qris_targets ke CFD, kosongkan QR inline kasir
+        lbl_img = MagicMock()
+        lbl_cap = MagicMock()
+        lbl_status = MagicMock()
+        fake_cfd = MagicMock()
+        fake_pos = SimpleNamespace(
+            customer_display=fake_cfd,
+            lbl_qris_qr_img=lbl_img,
+            lbl_qris_qr_caption=lbl_cap,
+            lbl_catalog_status=lbl_status,
+            cart=[{"product_id": 1, "qty": 1, "sell_price": 25000.0, "discount_amount": 0.0}],
+            server_pricing_valid=False,
+            server_pricing=None,
+            selected_payment_method="QRIS",
+            _active_qris_order_id="TRX-CFD-2",
+            _active_qris_string=dyn_qr,
+            _active_qris_amount=25000.0,
+            _active_qris_is_real=True,
+            _inline_qris_photo="old",
+            _qris_modal_ref=None,
+            _get_valid_static_qris=lambda: (valid_static, None),
+            _get_grand_total=lambda: 25000.0,
+            _estimate_tax_local=lambda: (25000.0, 0.0),
+            _estimate_grand_total_local=lambda: 25000.0,
+            _update_inline_qris_qr=MagicMock(),
+            _is_cfd_open=lambda: True,
+        )
+        fake_pos._render_qris_targets = POSView._render_qris_targets.__get__(fake_pos, SimpleNamespace)
+
+        with patch("desktop.views.pos_view.is_widget_alive", return_value=True):
+            fake_pos._render_qris_targets(dyn_qr, 25000.0, is_real_qris=True)
+            fake_cfd.show_qris.assert_called_once_with(dyn_qr, 25000.0, "TRX-CFD-2")
+            assert fake_pos._inline_qris_photo is None
+            assert "Layar Pelanggan" in lbl_img.configure.call_args.kwargs.get("text", "")
+
+            # 3. open_qris_display_modal saat CFD aktif tidak membuka Toplevel modal baru
+            fake_cfd.show_qris.reset_mock()
+            with patch("desktop.views.pos_view.tk.Toplevel") as mock_top, \
+                 patch("desktop.views.pos_view.run_in_background"):
+                POSView.open_qris_display_modal(fake_pos, amount_override=25000.0)
+                mock_top.assert_not_called()
+            fake_cfd.show_qris.assert_called_once()
+
+            # 4. _sync_customer_display saat metode QRIS mempertahankan QRIS (tidak menimpa ke update_cart)
+            POSView._sync_customer_display(fake_pos)
+            fake_cfd.update_cart.assert_not_called()
+            fake_pos._update_inline_qris_qr.assert_called_once_with(25000.0)
+
+        # 5. Saat CFD ditutup dan metode masih QRIS, QR dikembalikan ke panel kasir
+        fake_pos._update_inline_qris_qr.reset_mock()
+        with patch("desktop.views.pos_view.save_client_config"):
+            POSView._on_cfd_closed(fake_pos)
+        assert fake_pos.customer_display is None
+        fake_pos._update_inline_qris_qr.assert_called_once_with(25000.0)
+    finally:
+        root.destroy()
+
+
+
+

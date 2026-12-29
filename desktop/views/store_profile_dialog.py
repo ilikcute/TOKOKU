@@ -549,7 +549,7 @@ class StoreProfileDialog(StandardModal):
             return
         try:
             from app.services.payment_gateway_adapter import validate_emvco_qris_payload
-            info = validate_emvco_qris_payload(raw)
+            info = validate_emvco_qris_payload(raw, require_static_merchant=True)
             m_name = info.get("merchant_name") or "Merchant Valid"
             self.lbl_qris_status.configure(
                 text=f"QRIS EMVCo Valid ({m_name}) - nominal transaksi akan terisi otomatis.",
@@ -656,7 +656,7 @@ class StoreProfileDialog(StandardModal):
         if qris_static:
             from app.services.payment_gateway_adapter import validate_emvco_qris_payload
             try:
-                validate_emvco_qris_payload(qris_static)
+                validate_emvco_qris_payload(qris_static, require_static_merchant=True)
             except ValueError as ve:
                 messagebox.showwarning(
                     "QRIS Statis Tidak Valid",

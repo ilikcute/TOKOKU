@@ -1475,3 +1475,326 @@ def test_opname_by_rack_filters_skus_and_counts_storewide_locations(client_and_t
         ).first()
         assert je is not None
         assert Decimal(str(je.total_debit)) == Decimal(str(je.total_credit)) > Decimal("0.00")
+
+
+# =============================================================================
+# VALIDASI QTY POS (TOLAK >= 8 DIGIT BARCODE, KONFIRMASI > 100)
+# =============================================================================
+def test_is_barcode_like_qty_edge_cases():
+    from app.schemas import is_barcode_like_qty
+
+    assert is_barcode_like_qty("8992959508978") is True
+    assert is_barcode_like_qty("00123456") is True
+    assert is_barcode_like_qty(10_000_000) is True
+    assert is_barcode_like_qty("89.929.595") is True
+    assert is_barcode_like_qty("10000000.0") is True
+    assert is_barcode_like_qty(9_999_999) is False
+    assert is_barcode_like_qty("1.5") is False
+    assert is_barcode_like_qty("0,750") is False
+    assert is_barcode_like_qty("100") is False
+    assert is_barcode_like_qty(False) is False
+    assert is_barcode_like_qty(None) is False
+
+
+def test_pos_checkout_and_preview_qty_guards(client_and_token):
+    client, headers = client_and_token
+
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        user = db.query(User).filter(User.username == "admin").first()
+        prod = db.query(Product).filter(Product.is_active == True).first()
+        shift = _ensure_open_shift(db, user.id, store.id)
+
+        stock = db.query(ProductStock).filter(
+            ProductStock.product_id == prod.id,
+            ProductStock.warehouse_store_id == store.id
+        ).first()
+        if not stock:
+            stock = ProductStock(warehouse_store_id=store.id, product_id=prod.id, stock_qty=500)
+            db.add(stock)
+        else:
+            stock.stock_qty = 500
+        db.commit()
+
+        store_id, shift_id, prod_id = store.id, shift.id, prod.id
+        sell_price = float(prod.sell_price)
+
+    # 1. Tolak 8+ digit (termasuk barcode berawalan nol) dengan HTTP 422 meski confirm_high_qty=True
+    for bad_qty in (89929595, "8992959508978", "00123456", "00012345", 10_000_000):
+        item_payload = {"product_id": prod_id, "qty": bad_qty, "sell_price": sell_price, "discount_amount": 0.0}
+        r_prev = client.post(
+            "/api/pos/checkout/preview",
+            json={"store_id": store_id, "items": [item_payload]},
+            headers=headers,
+        )
+        assert r_prev.status_code == 422, f"preview qty={bad_qty} harus 422: {r_prev.text}"
+
+        r_chk = client.post(
+            "/api/pos/checkout",
+            json={
+                "store_id": store_id,
+                "shift_id": shift_id,
+                "payment_method": "CASH",
+                "pay_amount": sell_price,
+                "confirm_high_qty": True,
+                "idempotency_key": str(uuid.uuid4()),
+                "items": [item_payload],
+            },
+            headers=headers,
+        )
+        assert r_chk.status_code == 422, f"checkout qty={bad_qty} harus 422: {r_chk.text}"
+
+    # 2. Batas tepat qty = 100 lolos tanpa confirm_high_qty (200 OK)
+    item_100 = {"product_id": prod_id, "qty": 100, "sell_price": sell_price, "discount_amount": 0.0}
+    r_100 = client.post(
+        "/api/pos/checkout",
+        json={
+            "store_id": store_id,
+            "shift_id": shift_id,
+            "payment_method": "CASH",
+            "pay_amount": sell_price * 100,
+            "idempotency_key": str(uuid.uuid4()),
+            "items": [item_100],
+        },
+        headers=headers,
+    )
+    assert r_100.status_code == 200, r_100.text
+
+    # 3. Batas qty = 101 ditolak tanpa confirm_high_qty (HTTP 400)
+    item_101 = {"product_id": prod_id, "qty": 101, "sell_price": sell_price, "discount_amount": 0.0}
+    r_no_confirm = client.post(
+        "/api/pos/checkout",
+        json={
+            "store_id": store_id,
+            "shift_id": shift_id,
+            "payment_method": "CASH",
+            "pay_amount": sell_price * 101,
+            "idempotency_key": str(uuid.uuid4()),
+            "items": [item_101],
+        },
+        headers=headers,
+    )
+    assert r_no_confirm.status_code == 400, r_no_confirm.text
+    assert "batas wajar" in _err_msg(r_no_confirm).lower()
+
+    # 4. Batas qty = 101 lolos bila confirm_high_qty=True dan stok mencukupi
+    r_confirmed = client.post(
+        "/api/pos/checkout",
+        json={
+            "store_id": store_id,
+            "shift_id": shift_id,
+            "payment_method": "CASH",
+            "pay_amount": sell_price * 101,
+            "confirm_high_qty": True,
+            "idempotency_key": str(uuid.uuid4()),
+            "items": [item_101],
+        },
+        headers=headers,
+    )
+    assert r_confirmed.status_code == 200, r_confirmed.text
+
+
+def test_high_qty_confirm_modal_blocks_enter_and_scanner(session_main_window):
+    from desktop.views.pos_view import HighQtyConfirmModal
+
+    def _new_modal():
+        m = HighQtyConfirmModal(
+            session_main_window,
+            prod_name="Produk Uji",
+            qty_disp="101",
+            unit_str="PCS",
+            est_total="Rp 101.000",
+        )
+        m.update()
+        return m
+
+    # 1. Default False & tombol Ya tidak dapat difokus via keyboard
+    m = _new_modal()
+    assert m.confirmed is False
+    assert m.btn_confirm.cget("takefocus") in (0, "0")
+    m.close_modal()
+
+    # 2. Return & Escape (event Tk nyata) serta KP_Enter selalu membatalkan (confirmed=False)
+    for ev in ("<Return>", "<Escape>"):
+        m = _new_modal()
+        m.btn_cancel.event_generate(ev)
+        m.update()
+        assert m.confirmed is False, f"{ev} tidak boleh menyetujui!"
+        assert not m.winfo_exists()
+
+    # KP_Enter diuji via _on_key karena event_generate("<KP_Enter>") di Tk Windows mengirim keysym "??"
+    m = _new_modal()
+    m._on_key(type("E", (), {"keysym": "KP_Enter"})())
+    assert m.confirmed is False
+    assert not m.winfo_exists()
+
+    # 3. Burst input scanner + tombol y/Y/space tidak menyetujui
+    m = _new_modal()
+    for ch in "8992959508978yY":
+        res = m._on_key(type("E", (), {"keysym": ch})())
+        assert res == "break"
+        assert m.confirmed is False
+    assert m._on_key(type("E", (), {"keysym": "space"})()) == "break"
+    assert m.confirmed is False
+    # Scanner berakhir Return -> batal & tutup modal
+    m._on_key(type("E", (), {"keysym": "Return"})())
+    assert m.confirmed is False
+    assert not m.winfo_exists()
+
+    # 4. Klik eksplisit tombol Ya menyetujui
+    m = _new_modal()
+    m.btn_confirm.invoke()
+    assert m.confirmed is True
+    assert not m.winfo_exists()
+
+
+def test_pos_view_qty_guard_helper_and_cart_flows():
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from desktop.views.pos_view import POSView, ProductSearchModal
+    import tkinter.messagebox as mb
+
+    alerts = []
+    statuses = []
+    focus_calls = []
+    confirm_calls = []
+    confirm_answer = {"value": False}
+
+    def _fake_confirm(prod_name, target_qty, unit_str, unit_price=0.0, parent_widget=None):
+        confirm_calls.append((prod_name, target_qty, parent_widget))
+        return confirm_answer["value"]
+
+    fake_pos = SimpleNamespace(
+        main_app=SimpleNamespace(active_shift={"id": 1}, switch_to_tab=lambda *_: None),
+        cart=[],
+        active_promotions=[],
+        dismissed_reward_promo_ids=set(),
+        lbl_catalog_status=SimpleNamespace(configure=lambda **kw: statuses.append(kw.get("text", ""))),
+        show_scan_alert=lambda msg, is_error=False, **kw: alerts.append((msg, is_error)),
+        focus_scanner=lambda: focus_calls.append("scan"),
+        _invalidate_checkout_key=lambda: None,
+        _sync_bogo_rewards=lambda: None,
+        _recalculate_promos=lambda: None,
+        _authorize_cart_void=lambda action_type, action_label, cb: (cb({"is_direct": False}), True)[1],
+        _record_cart_void_audit=lambda *a, **kw: None,
+        render_cart=lambda: None,
+        _confirm_high_qty=_fake_confirm,
+    )
+    fake_pos._check_qty_guard = POSView._check_qty_guard.__get__(fake_pos, SimpleNamespace)
+    fake_pos._set_cart_qty = POSView._set_cart_qty.__get__(fake_pos, SimpleNamespace)
+    fake_pos.add_to_cart = POSView.add_to_cart.__get__(fake_pos, SimpleNamespace)
+    prod = {"id": 99, "barcode": "8991234567890", "name": "Produk Uji", "unit": "PCS", "sell_price": 1000.0, "total_stock": 500}
+
+    # 1. Jalur tambah item: qty=100 TIDAK minta konfirmasi; +1 -> 101 WAJIB konfirmasi & fokus kembali
+    assert fake_pos.add_to_cart(prod, qty=100) is True
+    assert confirm_calls == []
+    assert fake_pos.cart[0]["qty"] == 100
+
+    confirm_answer["value"] = False
+    assert fake_pos.add_to_cart(prod, qty=1) is False
+    assert len(confirm_calls) == 1 and confirm_calls[-1][1] == 101
+    assert fake_pos.cart[0]["qty"] == 100
+    assert focus_calls, "focus_scanner() harus dipanggil setelah dialog ditolak"
+
+    focus_calls.clear()
+    confirm_answer["value"] = True
+    assert fake_pos.add_to_cart(prod, qty=1) is True
+    assert len(confirm_calls) == 2 and confirm_calls[-1][1] == 101
+    assert fake_pos.cart[0]["qty"] == 101
+    assert focus_calls, "focus_scanner() harus dipanggil setelah dialog disetujui"
+
+    # 2. Barcode berawalan nol ditolak di add_to_cart, _set_cart_qty, pintasan *qty
+    assert fake_pos.add_to_cart(prod, qty="00123456") is False
+    assert fake_pos.cart[0]["qty"] == 101
+    assert fake_pos._set_cart_qty(0, "00123456") is False
+    assert fake_pos.cart[0]["qty"] == 101
+    assert POSView._apply_last_item_qty_shortcut(fake_pos, "00123456") is False
+    assert fake_pos.cart[0]["qty"] == 101
+
+    # 3. Edit qty lagi (101 -> 105 lalu 105 -> 102) WAJIB konfirmasi ulang setiap kali
+    confirm_answer["value"] = False
+    assert fake_pos._set_cart_qty(0, 105) is False
+    assert len(confirm_calls) == 3 and confirm_calls[-1][1] == 105
+    assert fake_pos.cart[0]["qty"] == 101
+
+    confirm_answer["value"] = True
+    assert fake_pos._set_cart_qty(0, 105) is True
+    assert len(confirm_calls) == 4 and confirm_calls[-1][1] == 105
+    assert fake_pos.cart[0]["qty"] == 105
+
+    confirm_answer["value"] = False
+    assert fake_pos._set_cart_qty(0, 102) is False
+    assert len(confirm_calls) == 5 and confirm_calls[-1][1] == 102
+    assert fake_pos.cart[0]["qty"] == 105
+
+    # 4. Pintasan *101 memanggil konfirmasi
+    confirm_answer["value"] = True
+    assert POSView._apply_last_item_qty_shortcut(fake_pos, "101") is True
+    assert len(confirm_calls) == 6 and confirm_calls[-1][1] == 101
+    assert fake_pos.cart[0]["qty"] == 101
+
+    # 5. Modal F1 (ProductSearchModal._choose_selected): tolak barcode nol, konfirmasi qty 101, tutup & fokus barcode
+    fake_pos.cart.clear()
+    modal_closed = []
+    fake_modal = SimpleNamespace(
+        parent_pos=fake_pos,
+        products_data=[prod],
+        tree=SimpleNamespace(selection=lambda: ["99"], get_children=lambda: ["99"]),
+        ent_qty=SimpleNamespace(get=lambda: "00123456", focus=lambda: None),
+        close_modal=lambda: (modal_closed.append("closed"), fake_pos.focus_scanner()),
+    )
+    with patch.object(mb, "showwarning") as m_warn:
+        ProductSearchModal._choose_selected(fake_modal)
+        assert m_warn.called
+    assert not fake_pos.cart
+
+    focus_calls.clear()
+    confirm_answer["value"] = False
+    fake_modal.ent_qty = SimpleNamespace(get=lambda: "101", focus=lambda: None)
+    ProductSearchModal._choose_selected(fake_modal)
+    assert len(confirm_calls) == 7 and confirm_calls[-1][1] == 101
+    assert modal_closed == ["closed"]
+    assert focus_calls
+    assert not fake_pos.cart
+
+
+def test_eod_4101_credit_line_has_no_koreksi_prefix():
+    from sqlalchemy import create_engine as _ce
+    from sqlalchemy.orm import sessionmaker as _sm
+    from app.database import Base as _Base
+    from app.models import Role as _Role, WarehouseStore as _WS, Product as _Prod, Transaction as _Trx, TransactionDetail as _TD, JournalLine as _JL, Account as _Acc, JournalSourceTypeEnum as _JST, StoreTypeEnum as _ST
+    from app.services.account_seed import seed_default_accounts as _seed
+    from app.services.journal_service import post_eod_batch as _post_eod
+
+    eng = _ce("sqlite:///:memory:")
+    _Base.metadata.create_all(bind=eng)
+    db = _sm(bind=eng)()
+    try:
+        _seed(db)
+        r = _Role(name="Admin", description="Admin")
+        s = _WS(name="Toko Label", code="TLBL", type=_ST.STORE, is_active=True)
+        db.add_all([r, s])
+        db.flush()
+        u = User(username="u_lbl", password_hash="x", role_id=r.id, full_name="U")
+        p = _Prod(name="Brg", sku="SKU-L", barcode="8990001", buy_price=Decimal("5000.00"), sell_price=Decimal("10000.00"))
+        db.add_all([u, p])
+        db.flush()
+        sh = ShiftLog(shift_number="Shift LBL", user_id=u.id, store_id=s.id, initial_cash_float=0.0, status=ShiftStatusEnum.CLOSED)
+        db.add(sh)
+        db.flush()
+        t = _Trx(transaction_no="TRX-LBL-1", shift_id=sh.id, store_id=s.id, user_id=u.id, subtotal=Decimal("10000.00"), discount_promo=Decimal("0.00"), tax=Decimal("0.00"), dpp=Decimal("10000.00"), grand_total=Decimal("10000.00"), payment_method=PaymentMethodEnum.CASH, pay_amount=Decimal("10000.00"), change_amount=Decimal("0.00"), status="COMPLETED", created_at=datetime(2026, 12, 29, 10, 0, 0))
+        db.add(t)
+        db.flush()
+        db.add(_TD(transaction_id=t.id, product_id=p.id, qty=1, sell_price=Decimal("10000.00"), subtotal=Decimal("10000.00"), unit_cost=Decimal("5000.00"), line_cost=Decimal("5000.00")))
+        db.commit()
+
+        je = _post_eod(db, store_id=s.id, closing_date=date(2026, 12, 29), daily_closing_id=None, user_id=u.id)
+        assert je is not None and Decimal(str(je.total_debit)) == Decimal(str(je.total_credit))
+        acc_4101 = db.query(_Acc).filter_by(code="4101").first()
+        ln_4101 = db.query(_JL).filter_by(journal_entry_id=je.id, account_id=acc_4101.id).first()
+        assert ln_4101 is not None
+        assert Decimal(str(ln_4101.credit)) == Decimal("10000.00")
+        assert ln_4101.description.startswith("Pendapatan Penjualan Barang Bruto")
+        assert not ln_4101.description.startswith("Koreksi")
+    finally:
+        db.close()

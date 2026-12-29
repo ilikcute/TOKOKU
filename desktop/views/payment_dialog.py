@@ -19,6 +19,7 @@ from desktop.styles import (
     font_px,
     format_rupiah,
     parse_rupiah_input,
+    render_qr_pil_image,
 )
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_PAGE_TITLE, FONT_SECTION, auto_wrap_label, create_text_input
 from desktop.spacing import SP_0, SP_4, SP_8, SP_16
@@ -43,19 +44,9 @@ def make_qris_qr_image(amount: float, ref_code: str = "POS-QRIS", size: int = 15
             order_id=clean_ref,
         )
         try:
-            import qrcode
+            img = render_qr_pil_image(qris_payload, target_px=size, border=4, min_box_size=2)
         except ImportError:
             return None
-        qr = qrcode.QRCode(
-            version=1,
-            error_correction=qrcode.constants.ERROR_CORRECT_M,
-            box_size=4,
-            border=2
-        )
-        qr.add_data(qris_payload)
-        qr.make(fit=True)
-        img = qr.make_image(fill_color="black", back_color="white").convert("RGB")
-        img = img.resize((size, size), Image.Resampling.LANCZOS)
         return ImageTk.PhotoImage(img)
     except Exception as e:
         logger.warning(f"[PaymentDialog] Error generating QRIS image: {e}")

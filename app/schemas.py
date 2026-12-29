@@ -788,6 +788,45 @@ class CashMovementOut(BaseModel):
 # -----------------------------------------------------------------------------
 # POS CHECKOUT SCHEMAS
 # -----------------------------------------------------------------------------
+POS_QTY_BARCODE_MIN_DIGITS = 8
+POS_QTY_HARD_MAX = 9_999_999
+POS_QTY_CONFIRM_THRESHOLD = 100
+
+
+def is_barcode_like_qty(raw: Any) -> bool:
+    """Tolak kuantitas >= 8 digit (menyerupai barcode yang terscan di kolom qty)."""
+    if raw is None or isinstance(raw, bool):
+        return False
+    if isinstance(raw, str):
+        text = raw.strip().replace(" ", "").replace("_", "")
+        if text[:1] in ("+", "-"):
+            text = text[1:]
+        if not text:
+            return False
+        if text.isdigit():
+            return len(text) >= POS_QTY_BARCODE_MIN_DIGITS
+        if "." in text and "," in text:
+            dec_sep = "," if text.rfind(",") > text.rfind(".") else "."
+            thou_sep = "." if dec_sep == "," else ","
+            head, _, tail = text.rpartition(dec_sep)
+            norm = head.replace(thou_sep, "") + "." + tail
+        elif "." in text or "," in text:
+            sep = "." if "." in text else ","
+            norm = text.replace(sep, "") if text.count(sep) > 1 else text.replace(sep, ".")
+        else:
+            return False
+        try:
+            num = float(norm)
+        except ValueError:
+            return False
+        return abs(num) > POS_QTY_HARD_MAX
+    try:
+        num = float(raw)
+    except (TypeError, ValueError):
+        return False
+    return abs(num) > POS_QTY_HARD_MAX
+
+
 class CartItemSchema(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
     product_id: int
@@ -797,6 +836,15 @@ class CartItemSchema(BaseModel):
     discount_amount: float = Field(0.0, ge=0, description="Potongan diskon per baris (wajib >= 0)")
     is_reward: Optional[bool] = Field(False, description="Penanda barang hadiah/bonus promosi (100% gratis)")
     reward_promo_id: Optional[int] = Field(None, description="ID promo yang memberikan hadiah ini")
+
+    @field_validator("qty", mode="before")
+    @classmethod
+    def _reject_barcode_like_qty(cls, v):
+        if is_barcode_like_qty(v):
+            raise ValueError(
+                "Kuantitas tidak valid (8 digit atau lebih, menyerupai nomor barcode). Periksa kembali jumlah barang."
+            )
+        return v
 
 class POSCartPreviewSchema(BaseModel):
     store_id: int
@@ -821,6 +869,7 @@ class POSCheckoutSchema(BaseModel):
     pay_amount: float = Field(..., ge=0, description="Nominal uang yang dibayarkan (wajib >= 0)")
     reference_no: Optional[str] = Field(None, description="Nomor referensi pembayaran / RRN QRIS / EDC")
     split_payments: Optional[List[SplitPaymentItemSchema]] = Field(None, description="Rincian pembayaran Split Bill (multi-metode)")
+    confirm_high_qty: bool = Field(False, description="Konfirmasi eksplisit bila ada item melebihi batas qty wajar (> 100)")
     items: List[CartItemSchema] = Field(..., min_length=1, description="Daftar item belanja (wajib minimal 1 item)")
 
 

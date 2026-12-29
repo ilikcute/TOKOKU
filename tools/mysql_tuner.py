@@ -204,8 +204,11 @@ def patch_my_ini(my_ini_path: str, rec: dict) -> str:
     backup_path = f"{my_ini_path}.bak.{ts}"
     shutil.copy2(my_ini_path, backup_path)
 
-    with open(my_ini_path, "r", encoding="utf-8", errors="replace") as f:
-        raw_lines = f.read().splitlines()
+    with open(my_ini_path, "rb") as f:
+        raw_bytes = f.read()
+    eol = "\r\n" if b"\r\n" in raw_bytes else "\n"
+    # latin-1 adalah pemetaan 1-ke-1 (0x00-0xFF) agar byte non-ASCII (CP1252/UTF-8/BOM) tidak rusak
+    raw_lines = raw_bytes.decode("latin-1").splitlines()
 
     target_keys = {
         k: str(rec[k])
@@ -259,8 +262,8 @@ def patch_my_ini(my_ini_path: str, rec: dict) -> str:
     if missing_lines:
         out_lines[insert_idx:insert_idx] = missing_lines
 
-    with open(my_ini_path, "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(out_lines) + "\n")
+    with open(my_ini_path, "wb") as f:
+        f.write((eol.join(out_lines) + eol).encode("latin-1"))
     return backup_path
 
 
@@ -286,17 +289,23 @@ def _run_self_check() -> None:
 
     with tempfile.TemporaryDirectory() as td:
         ini = os.path.join(td, "my.ini")
-        with open(ini, "w", encoding="utf-8") as f:
-            f.write("[client]\nport=3306\n\n[mysqld]\n# keep comment\nlong_query_time=2\ninnodb-buffer-pool-size=128M\n")
+        with open(ini, "wb") as f:
+            f.write(
+                b"[client]\r\nport=3306\r\n\r\n[mysqld]\r\n"
+                b"# komentar caf\xe9 \x93toko\x94\r\n"
+                b'datadir="D:/data/\xc3\xa9"\r\n'
+                b"long_query_time=2\r\ninnodb-buffer-pool-size=128M\r\n"
+            )
         bak = patch_my_ini(ini, r8)
         assert os.path.isfile(bak)
-        txt = open(ini, encoding="utf-8").read()
-        assert "# keep comment" in txt
-        assert "long_query_time=0.5" in txt
-        assert "innodb_buffer_pool_size=1024M" in txt
-        assert "innodb_flush_log_at_trx_commit=1" in txt
-        assert "port=3306" in txt
-    print("SELF-CHECK OK: 5/5 assertions passed.")
+        raw = open(ini, "rb").read()
+        assert b"# komentar caf\xe9 \x93toko\x94\r\n" in raw
+        assert b'datadir="D:/data/\xc3\xa9"\r\n' in raw
+        assert b"long_query_time=0.5\r\n" in raw
+        assert b"innodb_buffer_pool_size=1024M\r\n" in raw
+        assert b"innodb_flush_log_at_trx_commit=1\r\n" in raw
+        assert b"port=3306\r\n" in raw
+    print("SELF-CHECK OK: 6/6 assertions passed.")
 
 
 def main(argv=None) -> int:

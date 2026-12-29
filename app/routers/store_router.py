@@ -424,7 +424,7 @@ def create_store(
     if qris_clean:
         from app.services.payment_gateway_adapter import validate_emvco_qris_payload
         try:
-            validate_emvco_qris_payload(qris_clean)
+            validate_emvco_qris_payload(qris_clean, require_static_merchant=True)
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=f"Format QRIS statis toko tidak valid: {ve}")
 
@@ -517,7 +517,7 @@ def update_store(
         if qris_clean:
             from app.services.payment_gateway_adapter import validate_emvco_qris_payload
             try:
-                validate_emvco_qris_payload(qris_clean)
+                validate_emvco_qris_payload(qris_clean, require_static_merchant=True)
             except ValueError as ve:
                 raise HTTPException(status_code=400, detail=f"Format QRIS statis toko tidak valid: {ve}")
         store.qris_static_payload = qris_clean

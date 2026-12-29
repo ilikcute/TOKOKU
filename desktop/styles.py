@@ -1156,3 +1156,20 @@ def center_window(window, width, height, parent=None):
         window.geometry(f"{width}x{height}+{x}+{y}")
     except Exception:
         pass
+
+
+def render_qr_pil_image(payload: str, target_px: int = 340, border: int = 4, min_box_size: int = 2):
+    """Render QR RGB tajam memakai kelipatan bulat modul (tanpa resize pecahan/blur)."""
+    import qrcode
+
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=1,
+        border=border,
+    )
+    qr.add_data(payload)
+    qr.make(fit=True)
+    total_modules = qr.modules_count + (border * 2)
+    qr.box_size = max(min_box_size, int(target_px) // max(1, total_modules))
+    return qr.make_image(fill_color="black", back_color="white").convert("RGB")

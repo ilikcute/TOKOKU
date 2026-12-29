@@ -19,7 +19,10 @@ from app.models import (
     Category, DailyStockBalance, WarehouseStore, AuditLog
 )
 
-from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, POSQRISGenerateSchema
+from app.schemas import (
+    POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, POSQRISGenerateSchema,
+    POS_QTY_CONFIRM_THRESHOLD,
+)
 from app.auth import get_current_user, require_permission, enforce_store_access, resolve_scoped_store_id, has_permission
 from app.services.journal_service import ex_tax_line_revenue_expr
 from decimal import Decimal, ROUND_DOWN
@@ -1113,6 +1116,28 @@ def pos_checkout(
         customer_id=payload.customer_id
     )
     validated_items = pricing_result["validated_items"]
+    if not getattr(payload, "confirm_high_qty", False):
+        qty_by_pid: Dict[int, Decimal] = {}
+        name_by_pid: Dict[int, str] = {}
+        for it in validated_items:
+            if it.get("is_reward"):
+                continue
+            pid = it["product_id"]
+            qty_by_pid[pid] = qty_by_pid.get(pid, Decimal("0.000")) + to_decimal(it["qty"])
+            if pid not in name_by_pid:
+                prod_obj = it.get("product")
+                name_by_pid[pid] = prod_obj.name if prod_obj else f"Produk #{pid}"
+        limit_dec = Decimal(POS_QTY_CONFIRM_THRESHOLD)
+        for pid, total_qty in qty_by_pid.items():
+            if total_qty > limit_dec:
+                qty_disp = format_qty(total_qty)
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Kuantitas '{name_by_pid[pid]}' ({qty_disp}) melebihi batas wajar "
+                        f"({POS_QTY_CONFIRM_THRESHOLD}). Mohon konfirmasi ulang sebelum melanjutkan pembayaran."
+                    ),
+                )
     canonical_subtotal = pricing_result["canonical_subtotal"]
     total_discount = pricing_result["total_discount"]
     grand_total = pricing_result["grand_total"]

@@ -64,13 +64,13 @@ def _generate_crc16_ccitt(payload: str) -> str:
     return f"{crc:04X}"
 
 
-def parse_emvco_tlv(payload: str) -> List[Tuple[str, str]]:
+def parse_emvco_tlv(payload: str, min_len: int = 12) -> List[Tuple[str, str]]:
     """
-    Memecah string QRIS EMVCo tingkat atas menjadi pasangan (tag, value)
+    Memecah string QRIS EMVCo tingkat atas (atau sub-TLV dengan min_len=4) menjadi pasangan (tag, value)
     dengan validasi ketat panjang byte tiap tag hingga Tag 63 (CRC).
     """
     raw = (payload or "").strip()
-    if len(raw) < 12:
+    if len(raw) < min_len:
         raise ValueError("Payload QRIS terlalu pendek atau kosong.")
 
     tags: List[Tuple[str, str]] = []
@@ -92,10 +92,10 @@ def parse_emvco_tlv(payload: str) -> List[Tuple[str, str]]:
     return tags
 
 
-def validate_emvco_qris_payload(payload: str) -> Dict[str, Any]:
+def validate_emvco_qris_payload(payload: str, require_static_merchant: bool = False) -> Dict[str, Any]:
     """
     Memvalidasi string QRIS EMVCo (struktur TLV, tag wajib BI/ASPI, dan checksum CRC-16 Tag 63).
-    Mengembalikan dict info merchant (merchant_name, merchant_city, has_amount).
+    Jika require_static_merchant=True, menolak QRIS Dinamis (Tag 01=12) dan Transfer P2P (MCC 4829 / DMCT).
     """
     raw = (payload or "").strip()
     tags = parse_emvco_tlv(raw)
@@ -112,6 +112,26 @@ def validate_emvco_qris_payload(payload: str) -> Dict[str, Any]:
     actual_crc = tags[-1][1].upper()
     if actual_crc != expected_crc:
         raise ValueError(f"Checksum CRC-16 QRIS tidak cocok (terbaca {actual_crc}, seharusnya {expected_crc}).")
+
+    if require_static_merchant:
+        if tag_map.get("01") == "12":
+            raise ValueError(
+                "QRIS ini bertipe dinamis (Tag 01=12 / sekali pakai), bukan QRIS statis (Tag 01=11). "
+                "Gunakan QRIS Merchant Statis resmi toko."
+            )
+        is_dmct = False
+        tag62 = tag_map.get("62")
+        if tag62:
+            try:
+                sub62 = dict(parse_emvco_tlv(tag62, min_len=4))
+                is_dmct = sub62.get("08", "").upper() == "DMCT"
+            except ValueError:
+                is_dmct = False
+        if tag_map.get("52") == "4829" or is_dmct:
+            raise ValueError(
+                "QRIS ini adalah QRIS Transfer Pribadi (MCC 4829 / DMCT), bukan QRIS Merchant Statis. "
+                "Gunakan QRIS Merchant Statis toko (mis. GoPay Merchant / DANA Bisnis / QRIS Bank Merchant)."
+            )
 
     return {
         "valid": True,
@@ -138,7 +158,7 @@ def convert_static_qris_to_dynamic(static_qris: str, amount: float | Decimal) ->
     Mengubah QRIS statis resmi toko (Tag 01=11) menjadi QRIS dinamis bernominal terkunci
     (Tag 01=12 + Tag 54 nominal) tanpa merusak sub-tag merchant bank/PJSP, lalu menghitung ulang CRC-16.
     """
-    validate_emvco_qris_payload(static_qris)
+    validate_emvco_qris_payload(static_qris, require_static_merchant=True)
     raw = static_qris.strip()
     tags = [(t, v) for t, v in parse_emvco_tlv(raw) if t != "63"]
     amt_str = _format_idr_qris_amount(amount)
@@ -314,11 +334,13 @@ class SimulatedQRISAdapter(BasePaymentGatewayAdapter):
             amt_float = float(amount)
             cleaned_static = (static_qris or "").strip()
             is_static_converted = False
+            static_qris_error: Optional[str] = None
             if cleaned_static:
                 try:
                     qr_string = convert_static_qris_to_dynamic(cleaned_static, amount)
                     is_static_converted = True
-                except ValueError:
+                except ValueError as ve:
+                    static_qris_error = str(ve)
                     qr_string = build_emvco_qris_payload(
                         merchant_name=store_name or "TOKOKU",
                         city="JAKARTA",
@@ -346,6 +368,8 @@ class SimulatedQRISAdapter(BasePaymentGatewayAdapter):
                 "provider": "QRIS_STATIS_DINAMIS" if is_static_converted else "SIMULATED",
                 "is_static_converted": is_static_converted,
             }
+            if static_qris_error:
+                record["static_qris_error"] = static_qris_error
             self._transactions[order_id] = record
             self._save_cache()
             return record
