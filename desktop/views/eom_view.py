@@ -344,10 +344,12 @@ class EOMView(tk.Frame):
             f"akan DIKUNCI PERMANEN dan tidak dapat diubah kembali.\n\n"
             f"Ketik {period_target} untuk mengonfirmasi:"
         )
-        auto_wrap_label(
+        lbl_msg = tk.Label(
             body, text=msg, font=font_px(FONT_SIZE_BODY),
             fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, justify="left", anchor="w",
-        ).pack(fill="x", pady=(SP_0, SP_12))
+        )
+        lbl_msg.pack(fill="x", pady=(SP_0, SP_12))
+        auto_wrap_label(lbl_msg)
 
         wrap_ent, ent_confirm = create_text_input(body, font=font_px(FONT_SIZE_BODY, "bold"))
         wrap_ent.pack(fill="x", pady=(SP_0, SP_8))
