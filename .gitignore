@@ -127,4 +127,6 @@ draft_po/
 *.mp4
 *.webm
 demo-out/_work/
+demo-out-4k/
+demo-out-pilot/
 

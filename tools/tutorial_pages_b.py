@@ -461,6 +461,28 @@ def build_pages_b(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
             ctx.beat(end_t, end_n, "Zoom out penutup: laporan siap filter periode & ekspor Excel/CSV.", target=None, zoom=1.0, highlight=False, settle=0.4, pause_after=0.5)
         return _fn
 
+    pg_08_01b_laporan_penjualan_detail = _simple_report_page(
+        win._open_report_sales_detail,
+        "Laporan Penjualan — Detail per Nota (Overview)",
+        "Laporan Penjualan Detail per Nota menampilkan rincian setiap struk belanja beserta item barang, diskon, pajak PPN, dan metode pembayaran per nota.",
+        "Laporan Penjualan Detail: periksa rincian item dan pembayaran di tiap nota kasir.",
+        "Zoom Tabel Detail Nota Penjualan",
+        "Pilih baris nota untuk memeriksa isi belanjaan, potongan diskon promo maupun member, serta nilai bersih transaksi pada setiap nomor struk.",
+        "Zoom rincian baris nota penjualan lengkap per nomor transaksi & metode bayar.",
+        "Laporan Penjualan Detail Selesai",
+        "Seluruh detail nota penjualan siap diaudit dan diekspor ke Excel kapan saja.",
+    )
+    pg_08_01c_laporan_penjualan_item = _simple_report_page(
+        win._open_report_sales_items,
+        "Laporan Penjualan per Items / Produk (Overview)",
+        "Laporan Penjualan per Items merangkum total kuantitas terjual, omset kotor, HPP modal, serta margin laba untuk setiap SKU produk pada periode pilihan.",
+        "Laporan Penjualan per Item: pantau produk terlaris, omset, HPP, & margin per SKU.",
+        "Zoom Tabel Rekap Penjualan per Produk",
+        "Gunakan filter tanggal dan pencarian barang untuk mengetahui SKU paling laris serta kontribusi keuntungan masing-masing produk.",
+        "Zoom rekap penjualan per produk lengkap dengan qty terjual, omset, & margin.",
+        "Laporan Penjualan per Items Selesai",
+        "Data performa produk per item memudahkan keputusan restok dan penentuan promosi berikutnya.",
+    )
     pg_08_02_laporan_retur_penjualan = _simple_report_page(
         win._open_report_sales_return,
         "Laporan Retur Penjualan Konsumen (Overview)",
@@ -471,6 +493,17 @@ def build_pages_b(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
         "Zoom tabel histori Retur Penjualan lengkap per nomor retur & nota asal.",
         "Laporan Retur Penjualan Selesai",
         "Audit rutin laporan retur membantu mendeteksi kualitas kemasan produk maupun kedisiplinan prosedur pengembalian.",
+    )
+    pg_08_02b_laporan_penggunaan_promosi = _simple_report_page(
+        win._open_report_promo_usage,
+        "Laporan Penggunaan Promosi (Overview)",
+        "Laporan Penggunaan Promosi menyajikan riwayat pemakaian seluruh jenis promo selama periode terpilih lengkap dengan frekuensi pakai dan nilai potongan diskon.",
+        "Laporan Penggunaan Promosi: filter jenis promo & rentang tanggal pemakaian.",
+        "Zoom Rekap Pemakaian Promo & Nilai Diskon",
+        "Saring berdasarkan jenis promosi dan rentang tanggal untuk mengevaluasi efektivitas program promo terhadap penjualan toko.",
+        "Zoom rincian penggunaan promosi lengkap dengan omset & total nilai diskon.",
+        "Laporan Penggunaan Promosi Selesai",
+        "Evaluasi rutin penggunaan promosi membantu menjaga efektivitas biaya diskon dan margin toko.",
     )
     pg_08_03_laporan_pembelian_bpb = _simple_report_page(
         win._open_report_purchase_bpb,
@@ -495,6 +528,39 @@ def build_pages_b(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
         "Pastikan setiap potongan tagihan retur telah dikurangkan saat melunasi faktur pemasok.",
     )
 
+    pg_08_04b_laporan_utang_ap = _simple_report_page(
+        win._open_report_accounting_ap,
+        "Laporan Utang Usaha ke Supplier / AP (Overview)",
+        "Laporan Utang Usaha AP menampilkan seluruh saldo faktur pembelian tempo kepada pemasok, pembayaran cicilan, dan tanggal jatuh tempo.",
+        "Laporan Utang AP: pantau sisa kewajiban ke supplier & tanggal jatuh tempo faktur.",
+        "Zoom Daftar Saldo Utang Supplier & Jatuh Tempo",
+        "Gunakan laporan ini untuk merencanakan jadwal pembayaran utang dagang kepada pemasok agar tidak melewati batas tempo.",
+        "Zoom tabel utang usaha AP per faktur pembelian dan pemasok.",
+        "Laporan Utang Usaha AP Selesai",
+        "Arus kas pembayaran supplier tetap terkendali dan siap diekspor ke Excel.",
+    )
+    pg_08_04c_laporan_piutang_ar = _simple_report_page(
+        win._open_report_accounting_ar,
+        "Laporan Piutang Dagang Konsumen / AR (Overview)",
+        "Laporan Piutang Dagang AR merangkum saldo tagihan penjualan kredit pelanggan member, histori cicilan, dan jatuh tempo pelunasan.",
+        "Laporan Piutang AR: pantau sisa tagihan pelanggan kredit & jadwal penagihan.",
+        "Zoom Daftar Saldo Piutang Pelanggan & Status Lunas",
+        "Periksa daftar pelanggan yang masih memiliki saldo piutang berjalan beserta total nilai angsuran yang telah dibayarkan.",
+        "Zoom tabel piutang dagang AR lengkap per nomor nota dan pelanggan.",
+        "Laporan Piutang Dagang AR Selesai",
+        "Penagihan piutang pelanggan menjadi lebih tertib dan terpantau rapi.",
+    )
+    pg_08_04d_laporan_rekap_ppn = _simple_report_page(
+        win._open_report_tax_recap,
+        "Laporan Rekapitulasi PPN & e-Faktur Pajak (Overview)",
+        "Laporan Rekapitulasi PPN merangkum PPN Keluaran penjualan, PPN Masukan pembelian, dan selisih kurang atau lebih bayar masa pajak berjalan.",
+        "Laporan Rekap PPN: ringkasan PPN Keluaran, Masukan, & ekspor e-Faktur.",
+        "Zoom Rincian Rekap PPN & Ekspor e-Faktur",
+        "Saring masa pajak sesuai kebutuhan untuk memeriksa dasar pengenaan pajak, nilai PPN, serta kesiapan berkas e-Faktur.",
+        "Zoom rincian PPN Keluaran dan Masukan terfilter periode pajak.",
+        "Laporan Rekapitulasi PPN Selesai",
+        "Pelaporan pajak bulanan lebih cepat dan akurat berkat rekapitulasi otomatis.",
+    )
     def pg_08_05_laporan_saldo_stok(ctx):
         close_extra(win)
         win.switch_to_tab("dashboard")
@@ -628,6 +694,17 @@ def build_pages_b(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
         "Laporan Audit Kasir Selesai",
         "Pengawasan objektif menjaga kedisiplinan kerja tim kasir dan mencegah kebocoran.",
     )
+    pg_08_10b_laporan_pembatalan_pos = _simple_report_page(
+        win._open_report_cart_void,
+        "Laporan Pembatalan Item & Keranjang POS (Overview)",
+        "Laporan Pembatalan Item dan Keranjang POS mencatat setiap aksi hapus item atau batal keranjang beserta alasan, nama kasir, dan pengawas yang memberi otorisasi.",
+        "Laporan Pembatalan POS: audit void item/keranjang berdasarkan alasan, tanggal, & kasir.",
+        "Zoom Log Otorisasi Pembatalan Item Kasir",
+        "Saring berdasarkan alasan, rentang tanggal, atau nama kasir untuk memantau anomali pembatalan transaksi dan mencegah kecurangan di meja kasir.",
+        "Zoom riwayat pembatalan item keranjang lengkap dengan otorisasi supervisor.",
+        "Laporan Pembatalan POS Selesai",
+        "Jejak audit pembatalan keranjang menjaga keamanan dan kejujuran transaksi harian toko.",
+    )
     pg_08_11_laporan_absensi = _simple_report_page(
         win._open_report_attendance,
         "Laporan Rekapitulasi Absensi Karyawan (Overview)",
@@ -640,6 +717,17 @@ def build_pages_b(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
         "Integrasi jadwal shift, QR absensi, dan laporan kehadiran menghemat waktu administrasi HR toko.",
     )
 
+    pg_08_12_pusat_keputusan_owner = _simple_report_page(
+        win._open_report_owner_insights,
+        "Pusat Keputusan Owner (Overview)",
+        "Pusat Keputusan Owner menyatukan analisis target penjualan, efektivitas promo, efisiensi jadwal staf, serta penghematan biaya operasional toko dalam satu layar.",
+        "Pusat Keputusan Owner: ringkasan target, promo, jadwal staf, & efisiensi biaya.",
+        "Zoom Ringkasan Insight & Rekomendasi Keputusan Toko",
+        "Tinjau indikator kinerja utama dan saran prioritas tindakan untuk membantu pemilik toko mengambil keputusan bisnis berbasis data aktual.",
+        "Zoom panel analisis strategis & rekomendasi efisiensi operasional toko.",
+        "Pusat Keputusan Owner Selesai",
+        "Gunakan layar ini secara rutin untuk memantau pertumbuhan dan efisiensi bisnis toko.",
+    )
     # =========================================================================
     # 9. MENU PENGATURAN (8 HALAMAN)
     # =========================================================================
@@ -980,9 +1068,9 @@ def build_pages_b(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
         )
         close_extra(win)
         ctx.beat(
-            "Seluruh 59 Panduan Video Per Halaman Selesai",
+            "Seluruh Panduan Video Per Halaman Selesai",
             "Terima kasih telah mengikuti panduan aplikasi desktop TOKOKU POS. Gunakan portal video per halaman ini kapan saja sesuai modul yang sedang dibuka.",
-            "Zoom out penutup: Pemantau Log & seluruh 59 video panduan per halaman selesai.",
+            "Zoom out penutup: Pemantau Log & seluruh video panduan per halaman selesai.",
             target=None, zoom=1.0, highlight=False, settle=0.45, pause_after=0.55,
         )
 
@@ -1010,14 +1098,26 @@ def build_pages_b(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
         ("07_03_arsip_periode", "7. Tutup Periode", "Arsip Riwayat Penutupan Periode",
          "Menelusuri riwayat seluruh arsip dokumen closing shift, harian EOD Z-Report, dan bulanan EOM.", pg_07_03_arsip_periode),
         # 8. Laporan-laporan (11)
-        ("08_01_laporan_penjualan", "8. Laporan-laporan", "Laporan Penjualan (Ringkasan, Detail & Per Item)",
-         "Memfilter laporan omset penjualan kasir, kartu KPI margin & pajak, serta berganti mode Ringkasan Nota hingga Per Item SKU.", pg_08_01_laporan_penjualan),
+        ("08_01_laporan_penjualan", "8. Laporan-laporan", "Laporan Penjualan (Ringkasan per Nota)",
+         "Memfilter laporan omset penjualan kasir, kartu KPI margin & pajak, serta ringkasan per nota siap ekspor Excel.", pg_08_01_laporan_penjualan),
+        ("08_01b_laporan_penjualan_detail", "8. Laporan-laporan", "Laporan Penjualan (Detail per Nota)",
+         "Menampilkan rincian setiap struk belanja lengkap dengan item barang, diskon, PPN, dan metode pembayaran per nota.", pg_08_01b_laporan_penjualan_detail),
+        ("08_01c_laporan_penjualan_item", "8. Laporan-laporan", "Laporan Penjualan per Items / Produk",
+         "Merangkum kuantitas terjual, omset kotor, HPP modal, dan margin keuntungan per SKU produk.", pg_08_01c_laporan_penjualan_item),
         ("08_02_laporan_retur_penjualan", "8. Laporan-laporan", "Laporan Retur Penjualan Konsumen",
          "Menganalisis riwayat retur pembeli beserta nota asal, alasan pengembalian, dan total nilai refund.", pg_08_02_laporan_retur_penjualan),
+        ("08_02b_laporan_penggunaan_promosi", "8. Laporan-laporan", "Laporan Penggunaan Promosi (Penjualan Promosi)",
+         "Mengevaluasi pemakaian jenis promosi berdasarkan rentang tanggal lengkap dengan nilai diskon dan ekspor Excel.", pg_08_02b_laporan_penggunaan_promosi),
         ("08_03_laporan_pembelian_bpb", "8. Laporan-laporan", "Laporan Pembelian & Penerimaan Barang (BPB / LPB)",
          "Rekapitulasi faktur BPB dari supplier lengkap dengan rincian Surat Jalan, DPP, PPN masukan, & nilai tagihan.", pg_08_03_laporan_pembelian_bpb),
         ("08_04_laporan_retur_pembelian", "8. Laporan-laporan", "Laporan Retur Pembelian ke Supplier",
          "Meninjau daftar retur pembelian barang rusak/kadaluarsa ke pemasok dan nilai pengurang tagihan utang.", pg_08_04_laporan_retur_pembelian),
+        ("08_04b_laporan_utang_ap", "8. Laporan-laporan", "Laporan Utang Usaha ke Supplier (AP)",
+         "Memantau saldo faktur pembelian tempo kepada pemasok, pembayaran cicilan, dan tanggal jatuh tempo.", pg_08_04b_laporan_utang_ap),
+        ("08_04c_laporan_piutang_ar", "8. Laporan-laporan", "Laporan Piutang Dagang Konsumen (AR)",
+         "Memantau tagihan penjualan kredit pelanggan member, angsuran yang diterima, dan status pelunasan.", pg_08_04c_laporan_piutang_ar),
+        ("08_04d_laporan_rekap_ppn", "8. Laporan-laporan", "Laporan Rekapitulasi PPN & e-Faktur Pajak",
+         "Rekapitulasi PPN Keluaran, PPN Masukan, dan selisih kurang/lebih bayar masa pajak siap ekspor e-Faktur.", pg_08_04d_laporan_rekap_ppn),
         ("08_05_laporan_saldo_stok", "8. Laporan-laporan", "Laporan Saldo, Kartu Stok & Rekap Mutasi (LPPTK)",
          "Eksplorasi 3 tab persediaan: Posisi Saldo & Nilai Aset, Kartu Stok historis per barang, dan Rekap Mutasi LPPTK.", pg_08_05_laporan_saldo_stok),
         ("08_06_laporan_hasil_kkso", "8. Laporan-laporan", "Laporan Hasil Stock Opname (KKSO)",
@@ -1030,8 +1130,12 @@ def build_pages_b(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
          "Mendeteksi produk lambat laku yang menahan modal kerja di rak beserta usia hari sejak transaksi terakhir.", pg_08_09_laporan_barang_mati),
         ("08_10_laporan_audit_kasir", "8. Laporan-laporan", "Laporan Audit Kinerja Kasir & Anomali Transaksi",
          "Evaluasi ketelitian kas laci, frekuensi void, dan retur per kasir untuk pengawasan loss prevention.", pg_08_10_laporan_audit_kasir),
+        ("08_10b_laporan_pembatalan_pos", "8. Laporan-laporan", "Laporan Pembatalan Item & Keranjang POS",
+         "Log audit penghapusan item dan pembatalan keranjang kasir terfilter alasan, tanggal, & kasir.", pg_08_10b_laporan_pembatalan_pos),
         ("08_11_laporan_absensi", "8. Laporan-laporan", "Laporan Rekapitulasi Absensi & Kehadiran Karyawan",
          "Rekapitulasi jumlah hadir, telat, izin, cuti, & lembur seluruh karyawan siap ekspor Excel untuk penggajian.", pg_08_11_laporan_absensi),
+        ("08_12_pusat_keputusan_owner", "8. Laporan-laporan", "Pusat Keputusan Owner",
+         "Ringkasan analisis target penjualan, promo, jadwal staf, & efisiensi biaya operasional toko.", pg_08_12_pusat_keputusan_owner),
         # 9. Pengaturan (8)
         ("09_01_profil_toko", "9. Pengaturan", "Profil Toko & Logo Cabang",
          "Mengatur nama usaha, alamat cabang, telepon, & unggah logo resmi yang tampil di aplikasi, struk, dan ID Card.", pg_09_01_profil_toko),

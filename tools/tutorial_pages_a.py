@@ -94,7 +94,7 @@ def build_pages_a(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
             "Tombol Kunci Layar Mode Siaga [Ctrl+L]",
             "Ketika kasir perlu meninggalkan meja kasir sebentar, tekan tombol Siaga di sudut kanan atas atau pintasan keyboard Ctrl L untuk mengunci aplikasi tanpa menutup sesi shift.",
             "Klik tombol Siaga [Ctrl+L] di pojok kanan header untuk mengunci terminal.",
-            target=getattr(win, "btn_standby", win.header), zoom=1.65, click=True, highlight=True, settle=0.45,
+            target=find_text(win.header, "Siaga") or win.header, zoom=1.65, click=True, highlight=True, settle=0.45,
         )
         win.enter_standby_mode()
         pump_until(ctx, lambda: find_top(win) is not None, 3.0)
@@ -105,19 +105,19 @@ def build_pages_a(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
             "Zoom out penuh: seluruh jendela utama terkunci oleh dialog Mode Siaga.",
             target=None, zoom=1.0, highlight=False, settle=0.45,
         )
-        if st_dlg is not None and hasattr(st_dlg, "ent_password"):
-            try:
-                st_dlg.ent_password.delete(0, "end")
-                st_dlg.ent_password.insert(0, "admin123")
-                ctx.pump(0.25)
-            except Exception:
-                pass
         st_target = [getattr(st_dlg, "ent_password", None), getattr(st_dlg, "btn_unlock", None)] if st_dlg else None
-        ctx.beat(
-            "Masukkan Password Dummy & Buka Kunci Terminal",
-            "Untuk kembali bertugas, cukup ketik kata sandi akun aktif pada kolom yang tersedia lalu klik Buka Kunci atau tekan Enter.",
-            "Zoom kolom sandi: ketik password akun aktif lalu klik Buka Kunci.",
-            target=st_target if all(st_target or []) else st_dlg, zoom=1.55, click=True, highlight=True, settle=0.45,
+        def _type_standby(rec):
+            if st_dlg is not None and hasattr(st_dlg, "ent_password"):
+                rec.type_text(st_dlg.ent_password, "admin123", chars_per_snap=1, hold_frames=3, target=st_dlg.ent_password)
+                rec.press_key("Enter", hold_frames=10, target=getattr(st_dlg, "btn_unlock", st_dlg))
+            else:
+                rec.snap(hold_frames=8, target=st_dlg)
+        ctx.action_beat(
+            "Masukkan Password & Buka Kunci Terminal",
+            "Untuk kembali bertugas, klik kolom kata sandi, ketik kata sandi akun aktif satu per satu, lalu klik tombol Buka Kunci atau tekan tombol Enter.",
+            "Ketik password akun aktif lalu klik Buka Kunci atau tekan [Enter].",
+            run_fn=_type_standby,
+            target=st_target if all(st_target or []) else st_dlg, zoom=1.55, highlight=True,
         )
         close_extra(win)
         ctx.beat(
@@ -170,9 +170,20 @@ def build_pages_a(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
         # switch_to_tab membuat view secara tertunda (lazy); tunggu instansnya ada
         pump_until(ctx, lambda: win.views.get("pos") is not None, 5.0)
         pos_v = win.views.get("pos")
-        pump_until(ctx, lambda: bool(getattr(pos_v, "products", None) and getattr(pos_v, "active_promotions", None)), 5.0)
+        pump_until(
+            ctx,
+            lambda: bool(
+                getattr(pos_v, "products", None)
+                and getattr(pos_v, "active_promotions", None)
+                and getattr(pos_v, "customers", None)
+            ),
+            5.0,
+        )
         try:
             pos_v.cart.clear()
+            pos_v.ent_customer.delete(0, "end")
+            pos_v.ent_customer.insert(0, "Umum")
+            pos_v._lookup_customer("Umum")
             pos_v.render_cart()
         except Exception:
             pass
@@ -184,99 +195,225 @@ def build_pages_a(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
         sec_nm = _short_name(tut_ctx.get("second_name", "Chitato"))
         rew_nm = _short_name(tut_ctx.get("promo_reward_name", "Indomie"))
         has_promo = bool(getattr(pos_v, "active_promotions", None))
+        card_cust = pos_v.ent_customer.master.master
+        scan_ent = getattr(pos_v, "ent_scan", None)
+        totals_card = pos_v.lbl_grand_total.master.master
+        method_card = pos_v.btn_pay_methods["CASH"].master.master.master if getattr(pos_v, "btn_pay_methods", None) else totals_card
 
         ctx.beat(
             "Layar Transaksi Kasir POS [F1]",
-            "Selamat datang di tutorial Layar Kasir. Tekan F1 untuk membuka layar ini. "
-            "Di sisi kiri ada daftar promo aktif, keranjang belanja, dan kolom scan barang. "
-            "Di sisi kanan ada data pelanggan, metode bayar, dan total tagihan.",
-            "Layar Kasir [F1]: **Promo & Keranjang** di kiri, **Pelanggan & Pembayaran** di kanan.",
+            "Selamat datang di tutorial Layar Kasir sesuai SOP. Tekan F1 untuk membuka layar ini. "
+            "Di sisi kiri tersedia daftar promo aktif, keranjang belanja, dan kolom scan barang. "
+            "Di sisi kanan tersedia data member, metode bayar, dan rincian tagihan.",
+            "Layar Kasir [F1]: **Promo & Keranjang** di kiri, **Member & Pembayaran** di kanan.",
             target=None, zoom=1.0, highlight=False, settle=0.55,
         )
-        scan_ent = getattr(pos_v, "ent_scan", None)
-        if scan_ent is not None and pos_v.products:
-            for sm_bc in (buy_bc, buy_bc, buy_bc, sec_bc):
-                scan_ent.delete(0, "end")
-                scan_ent.insert(0, sm_bc)
-                pos_v._on_enter_pressed()
-                ctx.pump(0.35)
-        pump_until(ctx, lambda: len(getattr(pos_v, "cart", [])) >= 2 and getattr(pos_v, "server_pricing_valid", False), 5.0)
-        ctx.pump(0.45)
-        ctx.beat(
-            "Scan Barcode Barang [F2]",
-            f"Sekarang kita scan barang. Klik kolom Barang atau tekan F2, scan barcode, lalu tekan Enter. "
-            f"Kita scan tiga kali {buy_nm}, lalu satu kali {sec_nm}.",
-            f"Kolom Barang [F2]: scan barcode lalu tekan **Enter** — 3× **{buy_nm}** + 1× **{sec_nm}**.",
-            target=pos_v.row_input, zoom=1.65, click=True, highlight=True, settle=0.4,
+
+        # SOP 1: Tanya kartu member (scan barcode kartu / cari di halaman member / tawarkan buat baru)
+        def _live_member(rec):
+            rec.press_key("F9", lambda: pos_v.ent_customer.focus_set(), hold_frames=8, target=card_cust, settle_after=0.12)
+            rec.type_text(
+                pos_v.ent_customer, "MBR-001", clear_first=True,
+                chars_per_snap=1, hold_frames=2, target=card_cust,
+                on_change=lambda: pos_v._lookup_customer(pos_v.ent_customer.get().strip()),
+            )
+            btn_pick = find_text(card_cust, "Pilih")
+            rec.click(btn_pick or card_cust, lambda: pos_v._show_customer_picker(), hold_frames=10, settle_after=0.25)
+            pump_until(ctx, lambda: find_top(win) is not None, 3.0)
+            pick_dlg = find_top(win)
+            if pick_dlg is not None:
+                pick_entry = next((w for w in walk(pick_dlg) if isinstance(w, tk.Entry)), None)
+                pick_tree = next((w for w in walk(pick_dlg) if isinstance(w, ttk.Treeview)), None)
+                if pick_entry is not None:
+                    rec.type_text(pick_entry, "Budi", clear_first=True, chars_per_snap=1, hold_frames=2, target=pick_dlg)
+                if pick_tree is not None:
+                    select_row(pick_tree, 0)
+                rec.snap(hold_frames=12, target=pick_dlg, settle=0.2)
+                btn_ok = find_text(pick_dlg, "Pilih Member")
+                if btn_ok is not None:
+                    rec.click(btn_ok, lambda: btn_ok.invoke(), hold_frames=8, settle_after=0.25)
+            if find_top(win) is not None:
+                close_extra(win)
+            pump_until(ctx, lambda: getattr(pos_v, "selected_customer", None) is not None, 2.5)
+            rec.snap(hold_frames=12, target=card_cust, settle=0.2)
+
+        ctx.action_beat(
+            "SOP 1: Tanya & Cek Kartu Member [F9]",
+            "Langkah pertama SOP kasir: sapa pelanggan dan tanyakan apakah sudah memiliki kartu member. "
+            "Jika punya, tekan tombol F9 lalu pindai barcode kartu member, atau klik Pilih untuk mencarinya di daftar member. "
+            "Jika belum punya, tawarkan pembuatan member baru; bila belum bersedia, biarkan Umum dan langsung lanjut scan barang.",
+            "Tekan [F9]: scan **barcode member** atau klik **Pilih**; bila belum bersedia biarkan **Umum**.",
+            run_fn=_live_member,
+            target=card_cust, zoom=1.0, highlight=True,
         )
+
+        # SOP 2: Mulai scan barang belanjaan satu per satu sampai barang terakhir
+        def _live_scan(rec):
+            rec.press_key("F2", lambda: pos_v.focus_scanner(), hold_frames=8, target=pos_v.row_input, settle_after=0.12)
+            if scan_ent is not None and getattr(pos_v, "products", None):
+                for idx_sc, sm_bc in enumerate((buy_bc, buy_bc, sec_bc)):
+                    step_ch = 2 if idx_sc == 0 else 4
+                    rec.type_text(
+                        scan_ent, sm_bc, clear_first=True,
+                        chars_per_snap=step_ch, hold_frames=2, target=pos_v.row_input,
+                    )
+                    prev_qty = sum(float(it.get("qty", 0)) for it in getattr(pos_v, "cart", []) if not it.get("is_reward"))
+                    def _do_enter():
+                        pos_v._on_enter_pressed()
+                        pump_until(
+                            ctx,
+                            lambda: sum(float(it.get("qty", 0)) for it in getattr(pos_v, "cart", []) if not it.get("is_reward")) > prev_qty,
+                            2.5,
+                        )
+                    rec.press_key("Enter", _do_enter, hold_frames=8, target=pos_v.row_input, settle_after=0.25)
+            pump_until(ctx, lambda: len(getattr(pos_v, "cart", [])) >= 2 and getattr(pos_v, "server_pricing_valid", False), 4.5)
+            rec.snap(hold_frames=10, target=pos_v.row_input, settle=0.2)
+
+        ctx.action_beat(
+            "SOP 2: Scan Barang Sampai Item Terakhir [F2]",
+            f"Setelah data member selesai, tekan F2 atau klik kolom Barang. Pindai atau ketik seluruh barang belanjaan satu per satu hingga item terakhir, "
+            f"misalnya dua {buy_nm} dan satu {sec_nm}, lalu tekan Enter pada setiap barang.",
+            f"Tekan [F2] → scan/ketik semua barang hingga terakhir: 2× **{buy_nm}** + 1× **{sec_nm}**.",
+            run_fn=_live_scan,
+            target=pos_v.row_input, zoom=1.45, highlight=True,
+        )
+
+        # SOP 3: Tawarkan promosi aktif sebelum ke pembayaran
         if has_promo:
-            cart_narr = (f"Perhatikan keranjang belanja. Karena syarat beli tiga {buy_nm} terpenuhi, "
-                         f"sistem otomatis menambahkan satu {rew_nm} gratis sebagai baris hadiah berwarna hijau.")
+            def _live_offer_promo(rec):
+                btn_det = find_text(pos_v.frame_promo, "Detail Promosi")
+                rec.click(btn_det or pos_v.frame_promo, lambda: pos_v.open_promo_detail_modal(pos_v.active_promotions[0]), hold_frames=10, settle_after=0.3)
+                pump_until(ctx, lambda: find_top(win) is not None, 3.0)
+                promo_dlg = find_top(win)
+                if promo_dlg is not None:
+                    rec.snap(hold_frames=14, target=promo_dlg, settle=0.25)
+                close_extra(win)
+                rec.press_key("F2", lambda: pos_v.focus_scanner(), hold_frames=6, target=pos_v.row_input, settle_after=0.12)
+                if scan_ent is not None:
+                    rec.type_text(scan_ent, buy_bc, clear_first=True, chars_per_snap=3, hold_frames=2, target=pos_v.row_input)
+                    prev_qty = sum(float(it.get("qty", 0)) for it in getattr(pos_v, "cart", []) if not it.get("is_reward"))
+                    def _add_promo_item():
+                        pos_v._on_enter_pressed()
+                        pump_until(
+                            ctx,
+                            lambda: sum(float(it.get("qty", 0)) for it in getattr(pos_v, "cart", []) if not it.get("is_reward")) > prev_qty,
+                            2.5,
+                        )
+                    rec.press_key("Enter", _add_promo_item, hold_frames=10, target=pos_v.row_input, settle_after=0.3)
+                pump_until(ctx, lambda: getattr(pos_v, "server_pricing_valid", False), 4.0)
+                rec.snap(hold_frames=10, target=pos_v.frame_promo, settle=0.2)
+
+            promo_narr = (
+                f"Sebelum masuk pembayaran, periksa panel Mekanisme Promo di sisi kiri dan tawarkan promosi aktif kepada pelanggan. "
+                f"Saat ini tersedia promo Beli 3 {buy_nm} Gratis 1 {rew_nm}. "
+                f"Tanyakan apakah pelanggan ingin menambah satu {buy_nm} agar mendapat hadiah gratis; jika tidak langsung lanjut bayar, jika setuju scan satu item tambahannya."
+            )
+            promo_cap = f"Tawarkan promo aktif (**Beli 3 {buy_nm} Gratis 1 {rew_nm}**) sebelum lanjut pembayaran."
+            ctx.action_beat(
+                "SOP 3: Tawarkan Promosi Aktif ke Pelanggan",
+                promo_narr, promo_cap,
+                run_fn=_live_offer_promo,
+                target=pos_v.frame_promo, zoom=1.0, highlight=True,
+            )
+        else:
+            ctx.beat(
+                "SOP 3: Periksa Promosi Aktif Sebelum Bayar",
+                "Sebelum masuk ke pembayaran, periksa panel Mekanisme Promo di sisi kiri untuk memastikan apakah ada promosi aktif yang dapat ditawarkan kepada pelanggan.",
+                "Periksa panel **Mekanisme Promo** di sisi kiri sebelum masuk ke pembayaran.",
+                target=pos_v.frame_promo, zoom=1.22, highlight=True, settle=0.45,
+            )
+
+        if has_promo:
+            cart_narr = (
+                f"Sekarang lihat tabel keranjang belanja. Karena syarat beli tiga {buy_nm} terpenuhi, "
+                f"sistem otomatis menambahkan satu {rew_nm} gratis di baris hijau lengkap dengan potongan member tanpa perlu diketik manual."
+            )
             cart_cap = f"Promo **Beli 3 Gratis 1** aktif otomatis: **{rew_nm}** gratis masuk ke keranjang."
         else:
-            cart_narr = "Perhatikan keranjang belanja. Setiap barang yang di-scan langsung tampil lengkap dengan jumlah, harga, dan subtotal."
+            cart_narr = "Sekarang lihat tabel keranjang belanja. Setiap barang yang Anda scan langsung tampil lengkap dengan jumlah, harga satuan, dan subtotalnya."
             cart_cap = "Keranjang belanja: **jumlah, harga, dan subtotal** tiap barang tampil otomatis."
         ctx.beat(
-            "Keranjang Belanja & Promo Otomatis",
+            "Periksa Keranjang Belanja & Promo Otomatis",
             cart_narr, cart_cap,
-            target=[pos_v.frame_promo, pos_v.cart_tree], zoom=1.25, highlight=True, settle=0.45,
+            target=[pos_v.frame_promo, pos_v.cart_tree], zoom=1.22, highlight=True, settle=0.45,
         )
-        totals_card = pos_v.lbl_grand_total.master.master
+
+        # SOP 4: Konfirmasi ulang total tagihan, detail promo, & tanyakan metode pembayaran
         ctx.beat(
-            "Rincian Tagihan, Diskon & PPN",
-            "Di panel kanan terlihat rincian tagihan: subtotal belanja, potongan diskon promo, "
-            "dasar pengenaan pajak, PPN, dan PPN hadiah promo jika ada, hingga total akhir yang sama di layar, QRIS, tunai, dan struk.",
-            "Rincian tagihan: Subtotal, **Diskon**, DPP/PPN, **PPN Hadiah**, hingga **Grand Total**.",
-            target=totals_card, zoom=1.65, highlight=True, settle=0.45,
+            "SOP 4: Konfirmasi Total Tagihan, Promo & Metode Bayar",
+            "Konfirmasi ulang seluruh belanjaan pelanggan sebelum memproses bayar. "
+            "Bacakan subtotal, detail potongan diskon member dan promo gratis yang didapat, pajak PPN bila berlaku, serta total akhir. "
+            "Setelah pelanggan setuju, tanyakan ingin membayar menggunakan Tunai, QRIS, Debit, atau metode lainnya.",
+            "Konfirmasi **Total Tagihan + detail promo/member**, lalu tanyakan **metode pembayaran**.",
+            target=[totals_card, method_card], zoom=1.42, highlight=True, settle=0.45,
         )
-        pos_v.set_payment_method("QRIS")
-        pump_until(ctx, lambda: bool(getattr(pos_v, "_inline_qris_photo", None) or pos_v.frame_qris_qr_box.winfo_ismapped()), 3.0)
-        ctx.beat(
-            "Pembayaran Non-Tunai QRIS [F8]",
-            "Jika pelanggan ingin membayar dengan QRIS, tekan F8. Kode QR tagihan langsung tampil sesuai nominal belanja, "
-            "pelanggan tinggal memindainya dari aplikasi dompet digital atau mobile banking.",
-            "Metode **QRIS [F8]**: kode QR tagihan tampil otomatis sesuai nominal belanja.",
-            target=pos_v.frame_noncash_input.master, zoom=1.65, click=True, highlight=True, settle=0.45,
+
+        def _live_qris(rec):
+            def _to_qris():
+                pos_v.set_payment_method("QRIS")
+                pump_until(ctx, lambda: bool(getattr(pos_v, "_inline_qris_photo", None) or pos_v.frame_qris_qr_box.winfo_ismapped()), 3.5)
+            rec.press_key("F8", _to_qris, hold_frames=14, target=pos_v.frame_noncash_input.master, settle_after=0.4)
+
+        ctx.action_beat(
+            "Simulasi Metode Non-Tunai QRIS [F8]",
+            "Jika pelanggan memilih QRIS, tekan tombol F8 atau klik tombol QRIS. Kode QR resmi toko langsung tampil dengan nominal terkunci sesuai total belanja. Pastikan dana sudah masuk di aplikasi merchant sebelum menekan Bayar.",
+            "Tekan [F8] **QRIS**: kode QR bernominal otomatis tampil; verifikasi dana masuk di aplikasi merchant.",
+            run_fn=_live_qris,
+            target=pos_v.frame_noncash_input.master, zoom=1.55, highlight=True,
         )
-        pos_v.set_payment_method("CASH")
-        pump_until(ctx, lambda: getattr(pos_v, "server_pricing_valid", False), 3.0)
+
+        pump_until(ctx, lambda: getattr(pos_v, "server_pricing_valid", False), 2.5)
         total = float(pos_v._get_grand_total() or 0)
-        quick = next((v for v in (50000, 100000, 200000) if v >= total), "EXACT")
-        pos_v._apply_quick_cash(quick)
-        ctx.pump(0.4)
-        quick_txt = _rp(quick) if quick != "EXACT" else "Uang Pas"
-        ctx.beat(
-            "Pembayaran Tunai [F4] & Kembalian",
-            f"Untuk pembayaran tunai, tekan F4, lalu klik tombol uang cepat {quick_txt}. "
-            "Kotak hijau langsung menghitung uang kembalian yang harus diserahkan ke pelanggan.",
-            f"Metode **Tunai [F4]**: klik uang cepat **{quick_txt}** — kotak hijau menghitung **Kembalian**.",
-            target=[pos_v.frame_cash_input, pos_v._box_change], zoom=1.65, click=True, highlight=True, settle=0.45,
+        quick = next((v for v in (50000, 100000, 200000) if v >= total), max(50000, int((total // 10000 + 1) * 10000)))
+        quick_str = str(int(round(quick)))
+        quick_txt = _rp(quick)
+
+        def _live_cash(rec):
+            rec.press_key("F4", lambda: pos_v.set_payment_method("CASH"), hold_frames=10, target=pos_v.frame_cash_input, settle_after=0.25)
+            rec.type_text(
+                pos_v.ent_cash_paid, quick_str, clear_first=True,
+                chars_per_snap=1, hold_frames=3, target=[pos_v.frame_cash_input, pos_v._box_change],
+                on_change=lambda: pos_v._on_cash_paid_change(),
+            )
+            rec.snap(hold_frames=12, target=[pos_v.frame_cash_input, pos_v._box_change], settle=0.25)
+
+        ctx.action_beat(
+            "Pilih Tunai [F4], Ketik Nominal Bayar & Cek Kembalian",
+            f"Jika pelanggan memilih tunai, tekan tombol F4, lalu ketik nominal uang yang diterima, misalnya {quick_txt}. Perhatikan kotak hijau di bawah langsung menghitung besar uang kembaliannya.",
+            f"Tekan [F4] **Tunai** → ketik **{quick_txt}** → kotak hijau langsung menghitung **Kembalian**.",
+            run_fn=_live_cash,
+            target=[pos_v.frame_cash_input, pos_v._box_change], zoom=1.55, highlight=True,
         )
-        ctx.beat(
-            "Bayar & Cetak Struk [F12]",
-            "Jika uang sudah sesuai, tekan F12 atau klik tombol hijau Bayar dan Cetak Struk. "
-            "Transaksi langsung tercatat dan stok barang otomatis berkurang.",
-            "Klik **Bayar & Cetak Struk [F12]** untuk menyelesaikan transaksi.",
-            target=pos_v.btn_execute_pay, zoom=1.72, click=True, highlight=True, settle=0.35,
+
+        def _live_pay(rec):
+            rec.click(pos_v.btn_execute_pay, hold_frames=6, settle_after=0.15)
+            def _do_pay():
+                pos_v._do_execute_checkout()
+                pump_until(ctx, lambda: (not getattr(pos_v, "is_checking_out", False) and find_top(win) is not None), 6.0)
+            rec.press_key("F12", _do_pay, hold_frames=14, target=pos_v.btn_execute_pay, settle_after=0.35)
+
+        ctx.action_beat(
+            "Selesaikan Transaksi & Cetak Struk [F12]",
+            "Setelah jumlah uang dipastikan sesuai, klik tombol hijau Bayar dan Cetak Struk atau tekan tombol F12. Sistem otomatis menyimpan transaksi, memotong stok barang, menambahkan poin member, dan mencetak struk.",
+            "Klik tombol hijau atau tekan [F12] untuk **Bayar & Cetak Struk**.",
+            run_fn=_live_pay,
+            target=pos_v.btn_execute_pay, zoom=1.60, highlight=True,
         )
-        pos_v._do_execute_checkout()
-        pump_until(ctx, lambda: (not getattr(pos_v, "is_checking_out", False) and find_top(win) is not None), 6.0)
         chg_dlg = find_top(win)
         if chg_dlg is not None:
             ctx.beat(
-                "Layar Kembalian Kasir",
-                "Setelah pembayaran berhasil, muncul layar kembalian berukuran besar lengkap dengan saran lembar pecahan uang, "
-                "agar kasir mudah mengambil kembalian dari laci. Tekan Enter untuk memulai transaksi baru.",
-                "Layar **Kembalian** + saran pecahan uang; tekan **Enter** untuk transaksi baru.",
-                target=chg_dlg, zoom=1.38, highlight=True, settle=0.45,
+                "Layar Kembalian, Serahkan Struk & Salam Penutup",
+                "Usai pembayaran berhasil, layar kembalian tampil lengkap dengan saran lembar pecahan dari laci. Serahkan uang kembalian beserta struk belanja, ucapkan terima kasih, lalu tekan Enter untuk melayani pelanggan berikutnya.",
+                "Serahkan **kembalian & struk**; tekan [Enter] untuk transaksi baru.",
+                target=chg_dlg, zoom=1.35, highlight=True, settle=0.45,
             )
         close_extra(win)
         win.close_pos_view()
         ctx.beat(
             "Transaksi Kasir POS Selesai",
-            "Selesai. Transaksi, promo otomatis, pengurangan stok, dan jurnal penjualan sudah tercatat. "
+            "Selesai. Seluruh tahapan SOP kasir mulai dari cek member, scan barang, penawaran promo, konfirmasi tagihan, hingga pembayaran sudah tercatat rapi. "
             "Layar Kasir siap melayani pelanggan berikutnya.",
-            "Transaksi tercatat: **stok berkurang** dan **jurnal penjualan** terbentuk otomatis.",
+            "Transaksi SOP selesai: **poin member, stok, dan jurnal penjualan** tercatat otomatis.",
             target=None, zoom=1.0, highlight=False, settle=0.45,
         )
 
@@ -435,23 +572,32 @@ def build_pages_a(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
             combos = [w for w in walk(bkk_dlg.card_container) if isinstance(w, ttk.Combobox)]
             entries = [w for w in walk(bkk_dlg.card_container) if isinstance(w, tk.Entry) and not isinstance(w, ttk.Combobox)]
             buttons = [w for w in walk(bkk_dlg.bottom_bar) if hasattr(w, "invoke")]
-            if combos:
-                combos[0].set("Pembelian Plastik Kresek, Lakban & Kertas Thermal")
-            if len(entries) >= 3:
-                entries[0].delete(0, "end")
-                entries[0].insert(0, "35000")
-                entries[0].event_generate("<KeyRelease>")
-                entries[1].delete(0, "end")
-                entries[1].insert(0, "Toko ATK Jaya")
-                entries[2].delete(0, "end")
-                entries[2].insert(0, "Beli 3 roll kertas struk thermal 80mm")
             bkk_save = buttons[-1] if buttons else None
-        ctx.beat(
-            "Simulasi Isi Data Dummy BKK / BKM Laci",
-            "Pilih jenis arus kas, pilih kategori pengeluaran seperti pembelian kertas thermal, masukkan nominal dummy tiga puluh lima ribu rupiah, serta nama penerima dan catatannya.",
-            "Zoom form BKK/BKM: isi kategori, nominal Rp 35.000, penerima, & keterangan dummy.",
-            target=getattr(bkk_dlg, "card_container", bkk_dlg), zoom=1.45, click=True, highlight=True, settle=0.45,
-        )
+
+            def _live_bkk(rec):
+                if combos:
+                    combos[0].set("Pembelian Plastik Kresek, Lakban & Kertas Thermal")
+                    rec.snap(hold_frames=6, target=combos[0], settle=0.15)
+                if len(entries) >= 3:
+                    rec.type_text(entries[0], "35000", chars_per_snap=1, hold_frames=3, target=entries[0])
+                    rec.type_text(entries[1], "Toko ATK Jaya", chars_per_snap=2, hold_frames=2, target=entries[1])
+                    rec.type_text(entries[2], "Beli 3 roll kertas struk thermal 80mm", chars_per_snap=4, hold_frames=1, target=entries[2])
+                rec.snap(hold_frames=10, target=getattr(bkk_dlg, "card_container", bkk_dlg), settle=0.2)
+
+            ctx.action_beat(
+                "Isi Form BKK / BKM Laci Secara Bertahap",
+                "Pilih kategori pengeluaran seperti pembelian kertas thermal, ketik nominal tiga puluh lima ribu rupiah, ketik nama penerima, lalu tulis keterangan transaksi dengan jelas.",
+                "Pilih kategori → ketik nominal **Rp 35.000** → isi penerima & catatan.",
+                run_fn=_live_bkk,
+                target=getattr(bkk_dlg, "card_container", bkk_dlg), zoom=1.42, highlight=True,
+            )
+        else:
+            ctx.beat(
+                "Simulasi Isi Data BKK / BKM Laci",
+                "Pilih jenis arus kas, pilih kategori pengeluaran seperti pembelian kertas thermal, masukkan nominal tiga puluh lima ribu rupiah, serta nama penerima dan catatannya.",
+                "Form BKK/BKM: isi kategori, nominal **Rp 35.000**, penerima, & keterangan.",
+                target=bkk_dlg, zoom=1.42, click=True, highlight=True, settle=0.45,
+            )
         if bkk_save is not None:
             ctx.beat(
                 "Simpan & Terbitkan Slip Bukti Kas",

@@ -64,6 +64,32 @@ def make_store_logo_data_uri() -> str:
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def make_dummy_static_qris(merchant_name: str = "TOKOKU NUSANTARA", city: str = "SEMARANG") -> str:
+    """Bangun string QRIS Merchant Statis (Tag 01=11, MCC 5411) valid CRC-16 khusus video tutorial."""
+    from app.services.payment_gateway_adapter import _generate_crc16_ccitt, validate_emvco_qris_payload
+
+    sub26 = "0014ID.CO.QRIS.WWW01189360091430001234560215ID10200001234560303UMI"
+    sub51 = "0014ID.CO.QRIS.WWW0215ID10200001234560303UMI"
+    m_name = (merchant_name or "TOKOKU NUSANTARA")[:25].strip().upper()
+    m_city = (city or "SEMARANG")[:15].strip().upper()
+    tags = [
+        ("00", "01"),
+        ("01", "11"),
+        ("26", sub26),
+        ("51", sub51),
+        ("52", "5411"),
+        ("53", "360"),
+        ("58", "ID"),
+        ("59", m_name),
+        ("60", m_city),
+        ("61", "50123"),
+    ]
+    no_crc = "".join(f"{t}{len(v):02d}{v}" for t, v in tags) + "6304"
+    payload = f"{no_crc}{_generate_crc16_ccitt(no_crc)}"
+    validate_emvco_qris_payload(payload, require_static_merchant=True)
+    return payload
+
+
 def _clone_existing_data(source_db_url: str, target_engine) -> Optional[int]:
     """
     Salin subset data eksisting (MySQL) ke SQLite tutorial. Sumber dibuka READ ONLY
@@ -194,7 +220,10 @@ def seed_tutorial_database(db_path: str, source_db_url: Optional[str] = None) ->
     db.expire_on_commit = False  # prods/admin_user dipakai setelah sesi ditutup
     try:
         if cloned_sid is None:
+            os.environ["TOKOKU_SEED_ADMIN_PASSWORD"] = "admin123"
             seed_initial_data(db, include_sample_products=True)
+            for demo_u in db.query(User).all():
+                demo_u.must_change_password = False
         seed_default_chart_of_accounts(db)
 
         if cloned_sid is None:
@@ -207,6 +236,18 @@ def seed_tutorial_database(db_path: str, source_db_url: Optional[str] = None) ->
             store.phone = "Telp. 024-3551234"
         if store and (cloned_sid is None or not store.logo):
             store.logo = make_store_logo_data_uri()
+        if store:
+            from app.services.payment_gateway_adapter import validate_emvco_qris_payload
+            cur_qris = (getattr(store, "qris_static_payload", None) or "").strip()
+            qris_ok = False
+            if cur_qris:
+                try:
+                    validate_emvco_qris_payload(cur_qris, require_static_merchant=True)
+                    qris_ok = True
+                except ValueError:
+                    qris_ok = False
+            if cloned_sid is None or not qris_ok:
+                store.qris_static_payload = make_dummy_static_qris(store.name or "TOKOKU NUSANTARA", "SEMARANG")
 
         # Lengkapi foto profil & NIK karyawan untuk ID Card & RBAC
         avatar_specs = {
@@ -230,6 +271,11 @@ def seed_tutorial_database(db_path: str, source_db_url: Optional[str] = None) ->
             db.query(User).filter(User.username == "kasir1").first()
             or db.query(User).join(Role).filter(Role.name == "Cashier", User.is_active == True).order_by(User.id).first()
         )
+        # Produk murah dulu agar demo promo & uang cepat POS rapi (didefinisikan sebelum sup1)
+        prods = sorted(
+            db.query(Product).filter(Product.is_active == True).all(),
+            key=lambda p: (not (2000 <= float(p.sell_price or 0) <= 12000), p.id),
+        )
         sup1 = (
             db.get(Supplier, prods[0].supplier_id) if (prods and getattr(prods[0], "supplier_id", None)) else None
         ) or db.query(Supplier).order_by(Supplier.id.asc()).first()
@@ -240,11 +286,6 @@ def seed_tutorial_database(db_path: str, source_db_url: Optional[str] = None) ->
             db.flush()
         if cloned_sid is not None and not db.query(POSTerminal).filter(POSTerminal.store_id == store_id).first():
             db.add(POSTerminal(code="POS-01", name="Kasir Station 1", store_id=store_id))
-        # Produk murah dulu agar demo promo & uang cepat POS rapi
-        prods = sorted(
-            db.query(Product).filter(Product.is_active == True).all(),
-            key=lambda p: (not (2000 <= float(p.sell_price or 0) <= 12000), p.id),
-        )
         if cloned_sid is not None and rack_disp is not None:
             # Stok rak display hanya di salinan SQLite: 10 produk teratas siap di-scan POS
             for p in prods[:10]:
@@ -257,6 +298,7 @@ def seed_tutorial_database(db_path: str, source_db_url: Optional[str] = None) ->
         term = db.query(POSTerminal).filter(POSTerminal.store_id == store_id).order_by(POSTerminal.id).first()
         terminal_code = term.code if term else "POS-01"
         store_name = store.name if store else "TOKOKU"
+        store_qris_static = (getattr(store, "qris_static_payload", None) or "") if store else ""
     finally:
         db.close()
 
@@ -483,6 +525,7 @@ def seed_tutorial_database(db_path: str, source_db_url: Optional[str] = None) ->
         }, headers=hdr)
 
     ctx = {"store_id": store_id, "store_name": store_name, "terminal_code": terminal_code,
+           "qris_static_payload": store_qris_static,
            "data_source": "existing_clone" if cloned_sid is not None else "dummy"}
     for key, idx in (("promo_buy", 4), ("promo_reward", 0), ("second", 5)):
         if len(prods) > idx:
